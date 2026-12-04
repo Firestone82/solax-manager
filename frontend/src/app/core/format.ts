@@ -38,6 +38,18 @@ export function shortDay(isoDay: string): string {
   return formatter('short', { day: 'numeric', month: 'numeric' }).format(new Date(Date.UTC(y, m - 1, d, 12)));
 }
 
+/** A month, "listopad 2026", from YYYY-MM. */
+export function monthLabel(isoMonth: string): string {
+  const [y, m] = isoMonth.split('-').map(Number);
+  return formatter('month', { month: 'long', year: 'numeric' }).format(new Date(Date.UTC(y, m - 1, 15, 12)));
+}
+
+/** A moment as day and time, "4. 12. 21:05". */
+export function stamp(iso: string | null | undefined): string {
+  if (!iso) return '–';
+  return formatter('stamp', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+}
+
 /** Today's date in the installation's zone, YYYY-MM-DD. */
 export function today(offsetDays = 0): string {
   return dayOf(Date.now() + offsetDays * 86_400_000);
@@ -115,6 +127,7 @@ export const ORIGIN_LABELS: Record<string, string> = {
   inverter: 'Střídač',
   supply: 'Přípojka',
   system: 'Systém',
+  report: 'Report',
 };
 
 export function origin(value: string | null | undefined): string {

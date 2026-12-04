@@ -12,6 +12,11 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/stats/stats.page').then((m) => m.StatsPage),
   },
   {
+    path: 'reporty',
+    title: 'Měsíční reporty – Domácí elektrárna',
+    loadComponent: () => import('./pages/reports/reports.page').then((m) => m.ReportsPage),
+  },
+  {
     path: 'moduly',
     title: 'Automatizace – Domácí elektrárna',
     loadComponent: () => import('./pages/modules/modules.page').then((m) => m.ModulesPage),

@@ -346,3 +346,69 @@ export interface ChargingSuggestion {
   cost: number;
   reason: string;
 }
+
+/** A period of the monthly report; "grid" is the metered connection, "self" the second supply. kWh and CZK. */
+export interface SummaryRow {
+  date: string;
+  yield: number;
+  consumption: number;
+  exportPriceGrid: number;
+  importGrid: number;
+  importSelf: number;
+  importCostGrid: number;
+  importCostSelf: number;
+  exportGrid: number;
+  exportSelf: number;
+  exportRevenueGrid: number;
+  exportRevenueSelf: number;
+  selfConsummated: number;
+  savings: number;
+  selfUsePercentage: number;
+}
+
+export type ReportStep = 'METER' | 'INVERTER' | 'PRICES' | 'CALCULATION' | 'EXPORT' | 'MAIL';
+
+export interface ReportRun {
+  id: number;
+  month: string;
+  trigger: 'SCHEDULE' | 'CATCH_UP' | 'MANUAL';
+  email: boolean;
+  startedAt: string;
+  finishedAt: string | null;
+  status: 'RUNNING' | 'OK' | 'FAILED';
+  step: ReportStep | null;
+  message: string | null;
+  emailsSent: number;
+}
+
+export interface ReportMonth {
+  month: string;
+  total: SummaryRow;
+  excel: boolean;
+}
+
+export interface Reports {
+  scheduled: boolean;
+  nextRun: string | null;
+  mail: boolean;
+  recipients: number;
+  directory: string;
+  running: ReportRun | null;
+  months: ReportMonth[];
+  runs: ReportRun[];
+}
+
+export interface BestExportDay {
+  rank: number;
+  day: string;
+  export: number;
+  revenue: number;
+  price: number;
+}
+
+export interface ReportDetail {
+  month: string;
+  total: SummaryRow;
+  daily: SummaryRow[];
+  bestExportDays: BestExportDay[];
+}

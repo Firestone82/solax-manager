@@ -217,3 +217,13 @@ main {
     display: none;
   }
 }
+
+/* Four destinations on a phone: the icon above a smaller label, so none of them wraps. */
+@media (max-width: 480px) {
+  nav a {
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0.4rem 0.2rem;
+    font-size: 0.72rem;
+  }
+}

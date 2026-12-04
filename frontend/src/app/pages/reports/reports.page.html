@@ -1,0 +1,245 @@
+<section class="panel">
+  <header class="head">
+    <div>
+      <h1>Měsíční reporty</h1>
+      @if (data(); as d) {
+        <p class="sub">
+          @if (d.scheduled && d.nextRun) {
+            Další report {{ fmt.stamp(d.nextRun) }}
+            @if (d.mail) { – e-mailem {{ d.recipients }} {{ d.recipients === 1 ? 'příjemci' : 'příjemcům' }} } @else { – bez e-mailu }.
+          } @else {
+            Automatický report je vypnutý (report.enabled), dělá se jen odsud.
+          }
+          Soubory jsou ve složce <code>{{ d.directory }}</code>.
+        </p>
+      }
+    </div>
+    <form class="other" (submit)="$event.preventDefault(); run(otherMonth(), false)">
+      <label>
+        <span>Zpracovat měsíc</span>
+        <input type="month" [max]="maxMonth" [value]="otherMonth()" (change)="otherMonth.set($any($event.target).value)" required>
+      </label>
+      <button type="submit" class="btn" [disabled]="!canRun() || !otherMonth()">Zpracovat</button>
+    </form>
+  </header>
+
+  @if (running(); as r) {
+    <p class="running" role="status"><i aria-hidden="true"></i>Dělá se report za {{ fmt.monthLabel(r.month) }} – stahují se data z portálů, může to trvat několik minut.</p>
+  }
+  @if (notice(); as n) {
+    <p class="notice" role="status">{{ n }}</p>
+  }
+  @if (error(); as e) {
+    <p class="error" role="alert">{{ e }}</p>
+  }
+
+  <div class="filters">
+    <input type="search" class="search" placeholder="Hledat měsíc nebo rok – např. listopad, 2025, 3/2026" aria-label="Hledat v reportech"
+           [value]="query()" (input)="query.set($any($event.target).value)">
+    <div class="segmented" role="group" aria-label="Rok">
+      <button type="button" [class.on]="year() === null" [attr.aria-pressed]="year() === null" (click)="year.set(null)">Vše</button>
+      @for (y of years(); track y) {
+        <button type="button" [class.on]="year() === y" [attr.aria-pressed]="year() === y" (click)="year.set(y)">{{ y }}</button>
+      }
+    </div>
+  </div>
+
+  @if (!data()) {
+    <div class="skeleton" style="height: 14rem"></div>
+  } @else if (!data()!.months.length) {
+    <p class="empty">
+      Zatím tu není žádný report. Vytvořte ho tlačítkem Zpracovat, nebo do složky <code>{{ data()!.directory }}</code>
+      zkopírujte obsah složky <code>data</code> ze SolaxStatistics – reporty se tu hned objeví.
+    </p>
+  } @else {
+    <div class="table-wrap">
+      <table class="months">
+        <thead>
+          <tr>
+            <th scope="col" [attr.aria-sort]="sortState('month')"><button type="button" (click)="setSort('month')">Měsíc</button></th>
+            <th scope="col" [attr.aria-sort]="sortState('yield')"><button type="button" (click)="setSort('yield')">Výroba</button></th>
+            <th scope="col" [attr.aria-sort]="sortState('consumption')"><button type="button" (click)="setSort('consumption')">Spotřeba</button></th>
+            <th scope="col" [attr.aria-sort]="sortState('import')"><button type="button" (click)="setSort('import')">Odběr</button></th>
+            <th scope="col" [attr.aria-sort]="sortState('export')"><button type="button" (click)="setSort('export')">Dodávka</button></th>
+            <th scope="col" [attr.aria-sort]="sortState('cost')"><button type="button" (click)="setSort('cost')">Náklady</button></th>
+            <th scope="col" [attr.aria-sort]="sortState('revenue')"><button type="button" (click)="setSort('revenue')">Výnos</button></th>
+            <th scope="col" [attr.aria-sort]="sortState('savings')"><button type="button" (click)="setSort('savings')">Úspora</button></th>
+            <th scope="col" [attr.aria-sort]="sortState('balance')"><button type="button" (click)="setSort('balance')" title="výnos − náklady + úspora">Bilance</button></th>
+            <th scope="col" [attr.aria-sort]="sortState('selfUse')"><button type="button" (click)="setSort('selfUse')">Vlastní spotřeba</button></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (r of rows(); track r.month) {
+            <tr [class.selected]="selected() === r.month" (click)="select(r.month)">
+              <th scope="row"><button type="button" class="month" [attr.aria-expanded]="selected() === r.month">{{ r.label }}</button></th>
+              <td>{{ fmt.kwh(r.t.yield) }}</td>
+              <td>{{ fmt.kwh(r.t.consumption) }}</td>
+              <td>{{ fmt.kwh(r.t.import) }}</td>
+              <td>{{ fmt.kwh(r.t.export) }}</td>
+              <td>{{ fmt.money(r.t.cost) }}</td>
+              <td>{{ fmt.money(r.t.revenue) }}</td>
+              <td>{{ fmt.money(r.t.savings) }}</td>
+              <td [class.ok]="r.t.balance >= 0" [class.bad]="r.t.balance < 0">{{ fmt.money(r.t.balance) }}</td>
+              <td>{{ fmt.percent(r.t.selfUse) }}</td>
+            </tr>
+          } @empty {
+            <tr><td colspan="10" class="muted nothing">Hledání „{{ query() }}“ nic nenašlo.</td></tr>
+          }
+        </tbody>
+        @if (sum(); as s) {
+          <tfoot>
+            <tr>
+              <th scope="row">Celkem ({{ rows().length }})</th>
+              <td>{{ fmt.kwh(s.yield) }}</td>
+              <td>{{ fmt.kwh(s.consumption) }}</td>
+              <td>{{ fmt.kwh(s.import) }}</td>
+              <td>{{ fmt.kwh(s.export) }}</td>
+              <td>{{ fmt.money(s.cost) }}</td>
+              <td>{{ fmt.money(s.revenue) }}</td>
+              <td>{{ fmt.money(s.savings) }}</td>
+              <td [class.ok]="s.balance >= 0" [class.bad]="s.balance < 0">{{ fmt.money(s.balance) }}</td>
+              <td></td>
+            </tr>
+          </tfoot>
+        }
+      </table>
+    </div>
+  }
+</section>
+
+@if (data()?.months?.length) {
+  <section class="panel">
+    <h2>Energie po měsících</h2>
+    <app-bar-chart [categories]="monthCategories()" [series]="monthSeries()" [hidden]="monthsHidden()" [format]="formatKwh"
+                   [tickFormat]="tickKwh" label="Energie po měsících" empty="Hledání nic nenašlo." />
+    <app-legend [items]="monthLegend" [(hidden)]="monthsHidden" />
+  </section>
+}
+
+@if (selected(); as month) {
+  <section class="panel detail" id="report-detail">
+    <header class="head">
+      <h2>{{ fmt.monthLabel(month) }}</h2>
+      <div class="actions">
+        @if (excelUrl(); as url) {
+          <a class="btn" [href]="url" download>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
+            Stáhnout Excel
+          </a>
+        }
+        <button type="button" class="btn" [disabled]="!canRun()" (click)="run(month, false)"
+                title="Znovu spočítá měsíc z uložených dat (chybějící stáhne) a přepíše soubory; e-mail se neposílá">Zpracovat znovu</button>
+        @if (!confirming()) {
+          <button type="button" class="btn" [disabled]="!canRun() || !data()?.mail" (click)="confirming.set(true)"
+                  [title]="data()?.mail ? 'Zpracuje měsíc a pošle report e-mailem' : 'E-mail není nastavený (report.mail)'">Odeslat e-mailem…</button>
+        } @else {
+          <span class="confirm" role="group" aria-label="Potvrzení odeslání">
+            Poslat {{ data()?.recipients }} {{ data()?.recipients === 1 ? 'příjemci' : 'příjemcům' }}?
+            <button type="button" class="btn primary small" (click)="run(month, true)">Odeslat</button>
+            <button type="button" class="btn small" (click)="confirming.set(false)">Zrušit</button>
+          </span>
+        }
+      </div>
+    </header>
+
+    @if (detailLoading() && !detail()) {
+      <div class="skeleton" style="height: 10rem"></div>
+    } @else if (detailTotals(); as t) {
+      <div class="tiles">
+        <div class="tile"><span class="t-label">Výroba</span><span class="t-value sun">{{ fmt.kwh(t.yield) }}</span></div>
+        <div class="tile"><span class="t-label">Spotřeba</span><span class="t-value">{{ fmt.kwh(t.consumption) }}</span>
+          <span class="t-note">vlastní spotřeba {{ fmt.percent(t.selfUse) }}</span></div>
+        <div class="tile"><span class="t-label">Odběr</span><span class="t-value bad">{{ fmt.kwh(t.import) }}</span>
+          <span class="t-note">síť {{ fmt.kwh(t.importGrid) }} · druhá přípojka {{ fmt.kwh(t.importSelf) }}</span></div>
+        <div class="tile"><span class="t-label">Dodávka</span><span class="t-value grid">{{ fmt.kwh(t.export) }}</span>
+          <span class="t-note">síť {{ fmt.kwh(t.exportGrid) }} · druhá přípojka {{ fmt.kwh(t.exportSelf) }}</span></div>
+        <div class="tile"><span class="t-label">Náklady</span><span class="t-value bad">{{ fmt.money(t.cost) }}</span></div>
+        <div class="tile"><span class="t-label">Výnos</span><span class="t-value ok">{{ fmt.money(t.revenue) }}</span></div>
+        <div class="tile"><span class="t-label">Úspora</span><span class="t-value ok">{{ fmt.money(t.savings) }}</span>
+          <span class="t-note">vlastní výroba místo nákupu</span></div>
+        <div class="tile"><span class="t-label">Bilance</span>
+          <span class="t-value" [class.ok]="t.balance >= 0" [class.bad]="t.balance < 0">{{ fmt.money(t.balance) }}</span>
+          <span class="t-note">výnos − náklady + úspora</span></div>
+      </div>
+
+      @if (detail()!.daily.length) {
+        <h3>Po dnech</h3>
+        <app-bar-chart [categories]="dayCategories()" [series]="daySeries()" [hidden]="daysHidden()" [format]="formatKwh"
+                       [tickFormat]="tickKwh" label="Energie po dnech měsíce" [chartHeight]="220" />
+        <app-legend [items]="monthLegend" [(hidden)]="daysHidden" />
+
+        <div class="two">
+          <div>
+            <h3>Nejlepší dny dodávky</h3>
+            <div class="table-wrap">
+            <table class="compact best">
+              <thead><tr><th scope="col">#</th><th scope="col">Den</th><th scope="col">Dodávka</th><th scope="col">Výnos</th><th scope="col">Cena</th></tr></thead>
+              <tbody>
+                @for (b of detail()!.bestExportDays; track b.rank) {
+                  <tr>
+                    <td>{{ b.rank }}</td>
+                    <th scope="row">{{ fmt.dayLabel(b.day) }}</th>
+                    <td>{{ fmt.kwh(b.export) }}</td>
+                    <td>{{ fmt.money(b.revenue) }}</td>
+                    <td>{{ fmt.money(b.price) }}/kWh</td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="5" class="muted">Tento měsíc se do sítě nedodávalo.</td></tr>
+                }
+              </tbody>
+            </table>
+            </div>
+          </div>
+          <div>
+            <h3>Dny</h3>
+            <input type="search" class="search" placeholder="Hledat den – např. sobota, 7. 11." aria-label="Hledat den"
+                   [value]="dayQuery()" (input)="dayQuery.set($any($event.target).value)">
+            <div class="table-wrap days">
+              <table class="compact">
+                <thead>
+                  <tr><th scope="col">Den</th><th scope="col">Výroba</th><th scope="col">Spotřeba</th><th scope="col">Odběr</th>
+                    <th scope="col">Dodávka</th><th scope="col">Výnos</th><th scope="col">Bilance</th></tr>
+                </thead>
+                <tbody>
+                  @for (d of days(); track d.day) {
+                    <tr>
+                      <th scope="row">{{ fmt.dayLabel(d.day) }}</th>
+                      <td>{{ fmt.kwh(d.t.yield) }}</td>
+                      <td>{{ fmt.kwh(d.t.consumption) }}</td>
+                      <td>{{ fmt.kwh(d.t.import) }}</td>
+                      <td>{{ fmt.kwh(d.t.export) }}</td>
+                      <td>{{ fmt.money(d.t.revenue) }}</td>
+                      <td [class.ok]="d.t.balance >= 0" [class.bad]="d.t.balance < 0">{{ fmt.money(d.t.balance) }}</td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="7" class="muted">Žádný den neodpovídá hledání.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      } @else {
+        <p class="muted">Rozpis po dnech k tomuto měsíci není – ve složce chybí jeho stažená data. Zpracovat znovu je stáhne a dny doplní.</p>
+      }
+    }
+  </section>
+}
+
+@if (data()?.runs?.length) {
+  <section class="panel">
+    <h2>Poslední běhy</h2>
+    <ul class="runs">
+      @for (r of data()!.runs; track r.id) {
+        <li [class]="'run ' + r.status.toLowerCase()">
+          <span class="chip">{{ runStatus(r) }}</span>
+          <span class="what">
+            <strong>{{ fmt.monthLabel(r.month) }}</strong>
+            <span class="muted">{{ fmt.stamp(r.startedAt) }} · {{ triggers[r.trigger] }}@if (r.step) { · {{ steps[r.step] }} }</span>
+            @if (r.message) { <span class="message">{{ r.message }}</span> }
+          </span>
+        </li>
+      }
+    </ul>
+  </section>
+}
