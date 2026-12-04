@@ -34,7 +34,7 @@ import { ThemeService } from './core/theme';
         <div class="right">
           @if (status(); as s) {
             <span class="status" [class.down]="s.down" [title]="s.title">
-              <i aria-hidden="true"></i>{{ s.text }}
+              <i aria-hidden="true"></i><span>{{ s.text }}</span>
             </span>
           }
           <button type="button" class="theme" (click)="theme.toggle()"
