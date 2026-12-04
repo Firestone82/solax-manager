@@ -31,10 +31,9 @@
       @if (store.pricesLoading()) {
         <div class="skeleton chart-skeleton" aria-label="Načítám ceny"></div>
       } @else {
-        <app-price-chart [prices]="store.prices()" [sessions]="store.prices()?.sessions ?? []" [at]="store.refTime()"
-                         [hidden]="priceHidden()" />
+        <app-price-chart [prices]="store.prices()" [sessions]="store.prices()?.sessions ?? []" [at]="store.refTime()" />
       }
-      <app-legend [items]="priceLegend()" [(hidden)]="priceHidden" />
+      <app-legend [items]="priceLegend()" [toggleable]="false" />
     </article>
 
     <article class="panel chart-card">
@@ -55,10 +54,9 @@
       @if (store.weatherLoading()) {
         <div class="skeleton chart-skeleton" aria-label="Načítám počasí"></div>
       } @else {
-        <app-weather-chart [weather]="store.weather()" [from]="weatherWindow().from" [to]="weatherWindow().to" [at]="store.refTime()"
-                           [hidden]="weatherHidden()" />
+        <app-weather-chart [weather]="store.weather()" [from]="weatherWindow().from" [to]="weatherWindow().to" [at]="store.refTime()" />
       }
-      <app-legend [items]="weatherLegend()" [(hidden)]="weatherHidden" />
+      <app-legend [items]="weatherLegend()" [toggleable]="false" />
     </article>
   </section>
 
@@ -91,12 +89,12 @@
       @if (store.bottomLoading()) {
         <div class="skeleton band-skeleton"></div>
       } @else {
-        <app-mode-chart [timeline]="store.timeline()" [upcoming]="upcoming()" [at]="store.refTime()" [hidden]="modeHidden()" />
+        <app-mode-chart [timeline]="store.timeline()" [upcoming]="upcoming()" [at]="store.refTime()" />
       }
       @if (modeNote()) {
         <p class="chart-note">{{ modeNote() }}</p>
       }
-      <app-legend [items]="modeLegend()" [(hidden)]="modeHidden" />
+      <app-legend [items]="modeLegend()" [toggleable]="false" />
     </article>
 
     <article class="panel">
@@ -107,9 +105,9 @@
         <div class="skeleton plan-skeleton"></div>
       } @else {
         <app-plan-chart [plan]="store.plan()" [dayStart]="store.timeline()?.dayStart ?? null" [dayEnd]="store.timeline()?.dayEnd ?? null"
-                        [at]="store.refTime()" [showUpcoming]="store.bottomDay() >= store.currentDay()" [hidden]="planHidden()" />
+                        [at]="store.refTime()" [showUpcoming]="store.bottomDay() >= store.currentDay()" />
       }
-      <app-legend [items]="planLegend" [(hidden)]="planHidden" />
+      <app-legend [items]="planLegend" [toggleable]="false" />
     </article>
 
     <article class="panel">

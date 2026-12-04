@@ -14,7 +14,7 @@ import { WeatherChart } from '../../components/weather-chart/weather-chart';
 import { DashboardStore, remember, stored } from '../../core/dashboard.store';
 import { addDays, dayLabel, getZone, MODE_LABELS, num2, price, shortDay, time } from '../../core/format';
 import { zonedToIso } from '../../core/zoned';
-import { hiddenSeries, LegendItem } from '../../core/legend';
+import { LegendItem } from '../../core/legend';
 
 @Component({
   selector: 'app-overview-page',
@@ -28,10 +28,6 @@ export class OverviewPage {
   protected readonly o = computed(() => this.store.overview());
 
   /** Series switched off in each chart's legend, remembered in the browser. */
-  protected readonly priceHidden = hiddenSeries('price');
-  protected readonly weatherHidden = hiddenSeries('weather');
-  protected readonly modeHidden = hiddenSeries('mode');
-  protected readonly planHidden = hiddenSeries('plan');
 
   protected readonly priceLegend = computed<LegendItem[]>(() => {
     const p = this.store.prices();
