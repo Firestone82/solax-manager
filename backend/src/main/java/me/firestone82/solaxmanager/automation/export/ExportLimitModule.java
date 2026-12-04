@@ -147,7 +147,10 @@ public class ExportLimitModule extends AbstractModule {
                 ? Optional.of(PlannedAction.range(ID,
                 TimeOfDay.of(midday.from()).on(day, clock.getZone()).toInstant(),
                 TimeOfDay.of(midday.to()).on(day, clock.getZone()).toInstant(),
-                "Polední přiškrcení", "za slunečna (≤ " + Numbers.fmt1(midday.maxQuality()) + ") limit " + properties.power().midday() + " W"))
+                "Polední přiškrcení – snížený limit dodávky",
+                "když je předpověď slunečná (kvalita ≤ " + Numbers.fmt1(midday.maxQuality()) + "), otevřená dodávka se sníží z "
+                        + properties.power().maximum() + " na " + properties.power().midday()
+                        + " W, aby víc poledního přebytku šlo do baterie"))
                 : Optional.empty();
 
         PlannedAction checks = PlannedAction.range(ID, from, to, "Kontrola každou čtvrthodinu",

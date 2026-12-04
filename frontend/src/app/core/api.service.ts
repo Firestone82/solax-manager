@@ -10,6 +10,9 @@ import {
   ChargingSuggestion,
   ControlInfo,
   ModuleInfo,
+  ReportDetail,
+  ReportRun,
+  Reports,
   Overview,
   Plan,
   Prices,
@@ -130,6 +133,22 @@ export class ApiService {
 
   replanSelling(): Promise<SellingPlan> {
     return this.post('/api/selling/replan', {});
+  }
+
+  reports(): Promise<Reports> {
+    return this.get('/api/reports');
+  }
+
+  report(month: string): Promise<ReportDetail> {
+    return this.get(`/api/reports/${month}`);
+  }
+
+  runReport(month: string, email: boolean): Promise<ReportRun> {
+    return this.post(`/api/reports/${month}/run`, { email });
+  }
+
+  reportExcelUrl(month: string): string {
+    return `/api/reports/${month}/excel`;
   }
 
   toggleModule(id: string, enabled: boolean): Promise<ModuleInfo> {

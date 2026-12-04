@@ -1,5 +1,6 @@
 import { Component, computed, input, signal } from '@angular/core';
 import { hostWidth } from '../../core/chart-width';
+import { ChartTip } from '../../core/chart-tip';
 import { num2, price, time } from '../../core/format';
 import { ChargingPlan, Prices, RemoteSession, SellingPlan } from '../../core/models';
 
@@ -39,6 +40,7 @@ interface Run {
  */
 @Component({
   selector: 'app-price-chart',
+  imports: [ChartTip],
   template: `
     @if (geometry(); as g) {
       <svg class="chart-svg" [attr.viewBox]="'0 0 ' + g.width + ' ' + g.height" [attr.height]="g.height"
@@ -81,7 +83,7 @@ interface Run {
       </svg>
 
       @if (tip(); as t) {
-        <div class="chart-tip" [style.left.px]="t.left" [style.top.px]="12" [style.--tip-accent]="t.accent">
+        <div class="chart-tip" [appChartTip]="t.x" [style.--tip-accent]="t.accent">
           <strong>{{ t.title }}</strong>
           <dl>
             <dt>Cena</dt><dd>{{ t.price }}</dd>
@@ -113,7 +115,6 @@ interface Run {
     .run.buy { fill: var(--charge); stroke: var(--charge); }
     .run.planned { fill-opacity: 0.25; stroke-width: 1.5; stroke-dasharray: 3 2; }
     .hover { fill: var(--ink); opacity: 0.07; pointer-events: none; }
-    .chart-tip { transform: translateX(-50%); }
   `,
 })
 export class PriceChart {
@@ -277,10 +278,10 @@ export class PriceChart {
     if (pt.blocked) notes.push(`Nevhodné pro prodej: pod ${num2(this.prices()!.exportCloseBelow)} Kč/kWh je dodávka do měřené sítě uzavřená.`);
     if (pt.sellable && !runs.some((r) => r.kind === 'sell')) notes.push('Vhodné pro prodej baterie.');
 
-    const left = Math.max(80, Math.min(g.width - 80, g.left + (i! + 0.5) * g.barW));
+    const x = g.left + (i! + 0.5) * g.barW;
     const run = runs[0];
     return {
-      left,
+      x,
       title: `${pt.local}–${time(pt.slot.end)}`,
       price: price(pt.slot.price),
       level: pt.slot.level ? (LEVEL_LABEL[pt.slot.level] ?? pt.slot.level) : null,

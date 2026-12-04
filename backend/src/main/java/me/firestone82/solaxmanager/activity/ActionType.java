@@ -14,5 +14,7 @@ public enum ActionType {
     SUPPLY_CHANGE,
     MODULE_TOGGLE,
     SAFETY,
+    /** The monthly report was made (or failed). */
+    REPORT,
     ERROR
 }

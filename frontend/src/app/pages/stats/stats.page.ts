@@ -1,14 +1,15 @@
-import { Component, computed, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { BarCategory, BarChart, BarSeries } from '../../components/bar-chart/bar-chart';
 import { DayPicker } from '../../components/day-picker/day-picker';
 import { Legend } from '../../components/legend/legend';
 import { LineChart, LineSeries } from '../../components/line-chart/line-chart';
 import { ApiService } from '../../core/api.service';
-import { DashboardStore } from '../../core/dashboard.store';
+import { DashboardStore, remember, stored } from '../../core/dashboard.store';
 import { addDays, dayLabel, getZone, kwh, money, num1, num2, percent, power, shortDay, time, today } from '../../core/format';
 import { hiddenSeries, LegendItem } from '../../core/legend';
 import { DailyStats, Sample } from '../../core/models';
 import { zonedToIso } from '../../core/zoned';
+import { curvePoints } from './curve';
 import { summarize } from './stats-summary';
 
 const ENERGY: { key: keyof DailyStats; label: string; color: string }[] = [
@@ -32,7 +33,7 @@ const MONEY: { key: keyof DailyStats; label: string; color: string }[] = [
   templateUrl: './stats.page.html',
   styleUrl: './stats.page.scss',
 })
-export class StatsPage implements OnInit {
+export class StatsPage implements OnInit, OnDestroy {
   private readonly api = inject(ApiService);
   protected readonly store = inject(DashboardStore);
 
@@ -43,6 +44,9 @@ export class StatsPage implements OnInit {
   protected readonly loaded = signal(false);
 
   protected readonly curveDay = signal(today());
+  /** Averaging of the day's course, minutes (1 = every sample). */
+  protected readonly curveSteps = [1, 5, 15];
+  protected readonly curveStep = signal(Number(stored('stats.curveStep', '15')) || 15);
   protected readonly samples = signal<Sample[]>([]);
   protected readonly samplesLoading = signal(true);
 
@@ -54,9 +58,26 @@ export class StatsPage implements OnInit {
   protected readonly fmt = { kwh, money, percent, power, shortDay, time };
   protected readonly today = today;
 
+  private timer: ReturnType<typeof setInterval> | null = null;
+  /** The day that was "today" at the last refresh, to follow midnight. */
+  private lastToday = today();
+
   ngOnInit(): void {
     this.load();
     this.loadCurve();
+    // new samples come every minute, the day's totals with them
+    this.timer = setInterval(() => void this.refresh(), 60_000);
+  }
+
+  ngOnDestroy(): void {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  private async refresh(): Promise<void> {
+    const now = today();
+    if (now !== this.lastToday && this.curveDay() === this.lastToday) this.curveDay.set(now);
+    this.lastToday = now;
+    await Promise.all([this.load(), this.curveDay() === now ? this.loadCurve(true) : Promise.resolve()]);
   }
 
   protected async setRange(days: number): Promise<void> {
@@ -81,8 +102,9 @@ export class StatsPage implements OnInit {
     }
   }
 
-  private async loadCurve(): Promise<void> {
-    this.samplesLoading.set(true);
+  /** `quiet` keeps the chart on screen while it reloads, instead of the skeleton. */
+  private async loadCurve(quiet = false): Promise<void> {
+    if (!quiet) this.samplesLoading.set(true);
     try {
       this.samples.set(await this.api.samples(this.curveDay()));
     } catch (e) {
@@ -141,17 +163,23 @@ export class StatsPage implements OnInit {
     to: Date.parse(zonedToIso(addDays(this.curveDay(), 1), '00:00', getZone())),
   }));
 
-  protected readonly curveTimes = computed(() => this.samples().map((s) => Date.parse(s.ts)));
+  protected setCurveStep(minutes: number): void {
+    this.curveStep.set(minutes);
+    remember('stats.curveStep', String(minutes));
+  }
+
+  private readonly points = computed(() => curvePoints(this.samples(), this.curveStep()));
+  protected readonly curveTimes = computed(() => this.points().map((p) => p.ts));
+  protected readonly curveTitles = computed(() => this.points().map((p) => p.title));
 
   protected readonly curveSeries = computed<LineSeries[]>(() => {
-    const s = this.samples();
-    const pos = (v: number | null) => (v == null ? null : Math.max(0, v));
+    const p = this.points();
     return [
-      { key: 'pv', label: 'výroba', color: 'var(--sun)', values: s.map((x) => x.pv), area: true },
-      { key: 'load', label: 'spotřeba', color: 'var(--ink-soft)', values: s.map((x) => x.load) },
-      { key: 'export', label: 'do sítě', color: 'var(--accent)', values: s.map((x) => pos(x.grid)) },
-      { key: 'import', label: 'ze sítě', color: 'var(--danger)', values: s.map((x) => pos(x.grid == null ? null : -x.grid)) },
-      { key: 'soc', label: 'nabití baterie', color: 'var(--success)', values: s.map((x) => x.soc), axis: 'right', dashed: true },
+      { key: 'pv', label: 'výroba', color: 'var(--sun)', values: p.map((x) => x.pv), area: true },
+      { key: 'load', label: 'spotřeba', color: 'var(--ink-soft)', values: p.map((x) => x.load) },
+      { key: 'export', label: 'do sítě', color: 'var(--accent)', values: p.map((x) => x.export) },
+      { key: 'import', label: 'ze sítě', color: 'var(--danger)', values: p.map((x) => x.import) },
+      { key: 'soc', label: 'nabití baterie', color: 'var(--success)', values: p.map((x) => x.soc), axis: 'right', dashed: true },
     ];
   });
   protected readonly curveLegend: LegendItem[] = [

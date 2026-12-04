@@ -27,5 +27,7 @@
         <java.version>21</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <pi4j.version>3.0.1</pi4j.version>
+        <jsoup.version>1.21.1</jsoup.version>
+        <poi.version>5.4.1</poi.version>
     </properties>
 </project>

@@ -1,5 +1,6 @@
 import { Component, computed, input, signal } from '@angular/core';
 import { hostWidth } from '../../core/chart-width';
+import { ChartTip } from '../../core/chart-tip';
 import { origin, time } from '../../core/format';
 import { Plan } from '../../core/models';
 
@@ -29,6 +30,7 @@ interface Item {
  */
 @Component({
   selector: 'app-plan-chart',
+  imports: [ChartTip],
   template: `
     @if (geometry(); as g) {
       <svg class="chart-svg" [attr.viewBox]="'0 0 ' + g.width + ' ' + g.height" [attr.height]="g.height"
@@ -55,9 +57,14 @@ interface Item {
         }
       </svg>
       @if (tip(); as t) {
-        <div class="chart-tip" [style.left.px]="t.left" [style.top.px]="t.top" [style.--tip-accent]="t.color">
-          <strong>{{ t.title }}</strong>
-          @if (t.detail) { <p class="note">{{ t.detail }}</p> }
+        <div class="chart-tip" [appChartTip]="t.x" [style.--tip-accent]="t.color">
+          @for (r of t.rows; track $index) {
+            <strong [class.next]="!$first">{{ r.title }}</strong>
+            @if (r.detail) { <p class="note">{{ r.detail }}</p> }
+          }
+          @if (t.rows.length > 1) {
+            <p class="note overlap">Tmavší úsek je tam, kde se okna překrývají – platí obě zároveň.</p>
+          }
         </div>
       }
     }
@@ -82,7 +89,8 @@ interface Item {
     .lane-label { font-size: 11px; fill: var(--ink-soft); font-weight: 600; }
     .mark { stroke: var(--surface); stroke-width: 1.5; }
     .now { stroke: var(--danger); stroke-width: 1.5; stroke-dasharray: 3 3; }
-    .chart-tip { transform: translateX(-50%); }
+    .chart-tip .next { margin-top: 0.5rem; }
+    .chart-tip .overlap { color: var(--muted); font-style: italic; }
     .upcoming { list-style: none; margin: 0.75rem 0 0; padding: 0; display: grid; gap: 0.1rem; }
     .upcoming li { display: grid; grid-template-columns: 3.2rem 7.5rem 1fr; gap: 0.6rem; padding: 0.45rem 0; border-top: 1px solid var(--line); font-size: var(--step--1); }
     .upcoming time { color: var(--muted); }
@@ -155,23 +163,32 @@ export class PlanChart {
     return { width, height, left, lanes, items, hours, now: now >= start && now <= end ? x(new Date(now).toISOString()) : null };
   });
 
+  /** Everything under the pointer on the nearest lane - overlapping windows (the darker parts) all of them, the shorter first. */
   protected readonly tip = computed(() => {
     const c = this.cursor();
     const g = this.geometry();
     if (!c || !g) return null;
-    let best: Item | null = null;
-    let bestDistance = 12;
-    for (const it of g.items) {
-      const dy = Math.abs((it.done ? it.y + 10 : it.y) - c.y);
-      const dx = it.w != null ? (c.x >= it.x && c.x <= it.x + it.w ? 0 : Math.min(Math.abs(c.x - it.x), Math.abs(c.x - it.x - it.w))) : Math.abs(c.x - it.x);
-      const d = Math.max(dx, dy);
-      if (d < bestDistance) {
-        best = it;
-        bestDistance = d;
-      }
-    }
-    if (!best) return null;
-    return { left: Math.max(100, Math.min(g.width - 100, c.x)), top: Math.min(c.y + 16, g.height), title: best.title, detail: best.detail, color: best.failed ? 'var(--danger)' : best.color };
+    const hits = g.items
+      .map((it) => {
+        const dy = Math.abs((it.done ? it.y + 10 : it.y) - c.y);
+        const dx = it.w != null ? (c.x >= it.x && c.x <= it.x + it.w ? 0 : Math.min(Math.abs(c.x - it.x), Math.abs(c.x - it.x - it.w))) : Math.abs(c.x - it.x);
+        return { it, d: Math.max(dx, dy) };
+      })
+      .filter((h) => h.d < 12)
+      .sort((a, b) => a.d - b.d);
+    if (!hits.length) return null;
+
+    const nearest = hits[0];
+    const rows = hits
+      .filter((h) => h.it.y === nearest.it.y && h.it.done === nearest.it.done && h.d <= nearest.d + 2)
+      .sort((a, b) => (a.it.w ?? 0) - (b.it.w ?? 0))
+      .map((h) => h.it);
+    const first = rows[0];
+    return {
+      x: c.x,
+      rows: rows.map((r) => ({ title: r.title, detail: r.detail })),
+      color: first.failed ? 'var(--danger)' : first.color,
+    };
   });
 
   protected readonly upcoming = computed(() => {

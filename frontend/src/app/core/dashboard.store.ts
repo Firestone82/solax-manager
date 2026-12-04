@@ -71,15 +71,22 @@ export class DashboardStore {
     }
 
     await this.refresh();
-    const seconds = this.config()?.refreshSeconds ?? 30;
+    const seconds = this.config()?.refreshSeconds ?? 60;
     this.timer = setInterval(() => this.refresh(false), Math.max(10, seconds) * 1000);
+    // a phone or a background tab throttles the timer - catch up as soon as the page is seen again
+    document.addEventListener('visibilitychange', this.onVisible);
   }
 
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.started = false;
+    document.removeEventListener('visibilitychange', this.onVisible);
   }
+
+  private readonly onVisible = () => {
+    if (document.visibilityState === 'visible' && Date.now() - this.refTime() > 15_000) void this.refresh(false);
+  };
 
   /**
    * Reloads the present and every chart showing today or later; with `all`, past days too.

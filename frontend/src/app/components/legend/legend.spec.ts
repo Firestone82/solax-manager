@@ -27,4 +27,15 @@ describe('Legend', () => {
     await fixture.whenStable();
     expect(changes.at(-1)).toEqual([]);
   });
+
+  it('shows plain labels where the series cannot be switched off', async () => {
+    const fixture = TestBed.createComponent(Legend);
+    fixture.componentRef.setInput('items', [{ key: 'a', label: 'A', color: 'red' }]);
+    fixture.componentRef.setInput('toggleable', false);
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('button')).toBeNull();
+    expect(el.querySelector('.entry')!.textContent).toContain('A');
+  });
 });

@@ -280,11 +280,14 @@ select {
 }
 
 /* Hover tooltip shared by the charts */
+/* Placed by the ChartTip directive in window coordinates, outside the chart where it fits. */
 .chart-tip {
-  position: absolute;
-  z-index: 5;
-  min-width: 10rem;
-  max-width: 18rem;
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 40;
+  width: max-content;
+  max-width: calc(100vw - 16px);
   padding: 0.55rem 0.7rem;
   border-radius: var(--radius-control);
   background: var(--surface);
@@ -317,8 +320,14 @@ select {
 }
 
 .chart-tip .note {
-  margin-top: 0.35rem;
+  max-width: 34rem;
+  margin: 0.35rem 0 0;
   color: var(--ink-soft);
+}
+
+.chart-tip dt,
+.chart-tip dd {
+  white-space: nowrap;
 }
 
 .chart-svg {

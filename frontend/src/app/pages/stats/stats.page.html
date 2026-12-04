@@ -50,13 +50,21 @@
 <section class="panel">
   <header class="head">
     <h2>{{ curveTitle() }}</h2>
-    <app-day-picker label="Den průběhu" [day]="curveDay()" [today]="today()" [min]="store.historyFrom()" [allowTomorrow]="false"
+    <div class="curve-controls">
+      <div class="segmented" role="group" aria-label="Vyhlazení průběhu">
+        @for (m of curveSteps; track m) {
+          <button type="button" [class.on]="curveStep() === m" [attr.aria-pressed]="curveStep() === m" (click)="setCurveStep(m)"
+                  [title]="m === 1 ? 'Každý minutový vzorek' : 'Průměr za ' + m + ' minut'">{{ m === 1 ? 'Bez vyhlazení' : m + ' min' }}</button>
+        }
+      </div>
+      <app-day-picker label="Den průběhu" [day]="curveDay()" [today]="today()" [min]="store.historyFrom()" [allowTomorrow]="false"
                     (dayChange)="setCurveDay($event)" />
+    </div>
   </header>
   @if (samplesLoading()) {
     <div class="skeleton" style="height: 260px"></div>
   } @else {
-    <app-line-chart [times]="curveTimes()" [series]="curveSeries()" [from]="curveRange().from" [to]="curveRange().to"
+    <app-line-chart [times]="curveTimes()" [titles]="curveTitles()" [series]="curveSeries()" [from]="curveRange().from" [to]="curveRange().to"
                     [hidden]="curveHidden()" [format]="formatCurve" [tickFormat]="tickPower" label="Výkon a nabití baterie během dne"
                     empty="Pro tento den nejsou uložené vzorky – zapisují se každou minutu." />
   }

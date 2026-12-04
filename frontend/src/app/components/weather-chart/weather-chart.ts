@@ -1,5 +1,6 @@
 import { Component, computed, input, signal } from '@angular/core';
 import { hostWidth } from '../../core/chart-width';
+import { ChartTip } from '../../core/chart-tip';
 import { num2, time } from '../../core/format';
 import { Weather, WeatherHour } from '../../core/models';
 
@@ -10,6 +11,7 @@ import { Weather, WeatherHour } from '../../core/models';
  */
 @Component({
   selector: 'app-weather-chart',
+  imports: [ChartTip],
   template: `
     @if (geometry(); as g) {
       <svg class="chart-svg" [attr.viewBox]="'0 0 ' + g.width + ' ' + g.height" [attr.height]="g.height"
@@ -50,7 +52,7 @@ import { Weather, WeatherHour } from '../../core/models';
       </svg>
 
       @if (tip(); as t) {
-        <div class="chart-tip" [style.left.px]="t.left" [style.top.px]="12" [style.--tip-accent]="t.accent">
+        <div class="chart-tip" [appChartTip]="t.x" [style.--tip-accent]="t.accent">
           <strong>{{ t.title }}</strong>
           <dl>
             <dt>Počasí</dt><dd>{{ t.label }}</dd>
@@ -80,7 +82,6 @@ import { Weather, WeatherHour } from '../../core/models';
     .dot.dull { fill: var(--warning); }
     .dot.storm { fill: var(--danger); }
     .marker { stroke: var(--ink-soft); stroke-width: 1; stroke-dasharray: 2 2; }
-    .chart-tip { transform: translateX(-50%); }
   `,
 })
 export class WeatherChart {
@@ -192,7 +193,7 @@ export class WeatherChart {
         : 'Zataženo – výroba patří do baterie.';
 
     return {
-      left: Math.max(80, Math.min(g.width - 80, g.dots[i!].x)),
+      x: g.dots[i!].x,
       title: `${time(h.hour)}–${time(new Date(Date.parse(h.hour) + 3_600_000).toISOString())}`
         + (Date.parse(h.hour) + 3_600_000 <= (this.at() ?? Date.now()) ? ' (proběhlo)' : ''),
       label: h.label,

@@ -1,5 +1,6 @@
 import { Component, computed, input, signal } from '@angular/core';
 import { hostWidth } from '../../core/chart-width';
+import { ChartTip } from '../../core/chart-tip';
 import { clock } from '../../core/format';
 import { niceScale } from '../../core/nice-scale';
 
@@ -20,6 +21,7 @@ export interface LineSeries {
  */
 @Component({
   selector: 'app-line-chart',
+  imports: [ChartTip],
   template: `
     @if (geometry(); as g) {
       <svg class="chart-svg" [attr.viewBox]="'0 0 ' + g.width + ' ' + g.height" [attr.height]="g.height"
@@ -51,7 +53,7 @@ export interface LineSeries {
       </svg>
 
       @if (tip(); as t) {
-        <div class="chart-tip" [style.left.px]="t.left" [style.top.px]="8">
+        <div class="chart-tip" [appChartTip]="t.x">
           <strong>{{ t.title }}</strong>
           <dl>
             @for (r of t.rows; track r.label) {
@@ -71,13 +73,14 @@ export interface LineSeries {
     .line.dashed { stroke-dasharray: 5 4; stroke-width: 1.7; }
     .cross { stroke: var(--ink-soft); stroke-dasharray: 2 2; }
     .dot { stroke: var(--surface); stroke-width: 1.5; }
-    .chart-tip { transform: translateX(-50%); min-width: 12rem; }
     .key { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 2px; margin-right: 0.35rem; }
   `,
 })
 export class LineChart {
   /** Epoch millis of every point. */
   readonly times = input.required<number[]>();
+  /** Tooltip heading of each point (e.g. the interval it averages); its time by default. */
+  readonly titles = input<string[] | null>(null);
   readonly series = input.required<LineSeries[]>();
   readonly from = input.required<number>();
   readonly to = input.required<number>();
@@ -163,8 +166,8 @@ export class LineChart {
     const g = this.geometry();
     if (i == null || !g) return null;
     return {
-      left: Math.max(100, Math.min(g.width - 100, g.xs[i])),
-      title: clock(this.times()[i]),
+      x: g.xs[i],
+      title: this.titles()?.[i] ?? clock(this.times()[i]),
       rows: this.visible().map((s) => ({
         label: s.label,
         color: s.color,

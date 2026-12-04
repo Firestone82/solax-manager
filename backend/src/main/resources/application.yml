@@ -216,7 +216,82 @@ dashboard:
   currency: CZK
   # Installed PV peak, W - what the production gauge is drawn against.
   pv-peak: 7200
-  refresh-seconds: 30
+  refresh-seconds: 60
+
+# -----------------------------------------------------------------------------
+#  Monthly report (taken over from SolaxStatistics)
+#  On the first day of a month the previous one is put together from the ČEZ meter
+#  (quarter-hour readings of the metered connection), the SolaX portal (5 minute
+#  history of the inverter) and the spot prices, exported to `directory` - CSV of
+#  each source, summary JSON and an Excel workbook, a folder per year - and mailed.
+#  When it fails, the error recipients get an email saying where and why. Reports
+#  can be browsed, downloaded and made again from the dashboard (Reporty).
+#  The portals are read with Chrome (Selenium): it must be installed, on a
+#  Raspberry Pi as chromium with chromium-driver (set browser.binary/driver).
+# -----------------------------------------------------------------------------
+report:
+  # Make the report on schedule. Off by default, so only one installation mails it.
+  enabled: false
+  cron: "0 0 9 1 * *"
+  # The same layout as SolaxStatistics' data folder, which can be copied in.
+  directory: ${app.data-dir}/reports
+  # Chrome and chromedriver executables; empty for the installed Chrome and a chromedriver
+  # Selenium Manager fetches.
+  browser:
+    binary: ""
+    driver: ""
+  solax-portal:
+    # The application URL (e.g. https://global.solaxcloud.com/blue/) comes from the redirect after login.
+    url: https://www.solaxcloud.com/user-center/
+    username: ""
+    password: ""
+    # SolaxStatistics exported this portal with a Chrome window; a server without a display
+    # needs true.
+    headless: false
+  cez:
+    portal-url: https://pnd.cezdistribuce.cz/cezpnd2/external/dashboard/view
+    export-url: https://pnd.cezdistribuce.cz/cezpnd2/external/data/export
+    meter-id: 0
+    username: ""
+    password: ""
+    headless: true
+    # The portal has nothing older; before it the inverter's counters stand for the grid.
+    data-from: "2025-01"
+  ote:
+    base-url: ${prices.base-url}
+  tariff:
+    # A kWh from the metered grid, CZK; 0 means the spot price of the quarter hour.
+    import-price: 7.5
+    # Export to the grid was possible (and paid) from this month on.
+    export-since: "2025-02"
+    # Deducted from the spot price of every exported kWh; each fee applies from its month
+    # until the next one, so add an entry when the contract changes.
+    export-fees:
+      - from: "2025-02"
+        price: 0.5
+      - from: "2026-01"
+        price: 0.35
+    # The second supply ("self" in the exports).
+    second:
+      day-price: 2.1
+      night-price: 1.1
+      night-hours: "0-6,19-22"
+      # Paid for energy sent to it above what was taken from it.
+      export-price: 3.0
+      # Charged on top for energy taken above what was sent, in a month.
+      overflow-price: 4.5
+  mail:
+    enabled: false
+    sender: ""
+    sender-name: Solax Manager
+    # Each address in its language: energy-report.html (English) or energy-report-cs.html (Czech).
+    recipients: []
+    # Told when the report cannot be made; empty means the first recipient.
+    error-recipients: []
+
+# SMTP server for the report, e.g.
+#   spring.mail: { host: smtp.example.com, port: 465, username: ..., password: ...,
+#                  properties.mail.smtp.auth: true, properties.mail.smtp.ssl.enable: true }
 
 # =============================================================================
 #  Automation modules. Each one can be switched off with `enabled`, or

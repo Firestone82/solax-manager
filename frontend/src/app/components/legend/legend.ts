@@ -1,14 +1,14 @@
 import { Component, input, model } from '@angular/core';
 import { LegendItem } from '../../core/legend';
 
-/** A chart legend whose entries switch their series on and off. */
+/** A chart legend; where `toggleable`, its entries switch their series on and off. */
 @Component({
   selector: 'app-legend',
   template: `
     <ul class="legend" role="list">
       @for (item of items(); track item.key) {
         <li>
-          @if (item.fixed) {
+          @if (item.fixed || !toggleable()) {
             <span class="entry fixed">
               <i [class]="'swatch ' + (item.swatch ?? 'box')" [style.--c]="item.color"></i>{{ item.label }}
             </span>
@@ -31,7 +31,7 @@ import { LegendItem } from '../../core/legend';
     button.entry:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     .entry.off { color: var(--faint); text-decoration: line-through; }
     .entry.off .swatch { opacity: 0.3; }
-    .entry.fixed { cursor: default; }
+    .entry.fixed { cursor: default; padding-left: 0.2rem; padding-right: 0.6rem; }
     .swatch { display: inline-block; width: 0.8rem; height: 0.8rem; border-radius: 3px; background: var(--c); flex-shrink: 0; }
     .swatch.line { height: 3px; border-radius: 2px; }
     .swatch.dash { height: 0; border-top: 2px dashed var(--c); background: none; border-radius: 0; }
@@ -45,6 +45,8 @@ import { LegendItem } from '../../core/legend';
 })
 export class Legend {
   readonly items = input.required<LegendItem[]>();
+  /** Off where hiding a series would not help (the overview): the entries are plain labels. */
+  readonly toggleable = input(true);
   readonly hidden = model<ReadonlySet<string>>(new Set());
 
   protected toggle(key: string): void {
