@@ -161,7 +161,7 @@ See `deploy/solax-manager.service` and `deploy/solax-manager.env.example`. Data 
 ## CI/CD
 
 `.github/workflows/ci-cd.yml` builds and tests every push and pull request (`mvn verify`, the
-dashboard included) and keeps the jar as an artifact. A push to `main` then deploys it: the jar
+dashboard included) and keeps the jar as an artifact. A push to `master` then deploys it: the jar
 and `deploy/remote-deploy.sh` are copied to the server over SSH, the script swaps the jar in,
 restarts the service and waits for `/actuator/health`; if the new version does not come up, it
 puts the previous one back.
