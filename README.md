@@ -88,6 +88,34 @@ the 40 % reserve) and places it on the plateau. At the window's start the batter
 50 % (not for manual windows); every discharge stops at the reserve. Nothing is sold into the
 second supply, and a running sale stops when the switch flips to it.
 
+## Monthly report
+
+Taken over from SolaxStatistics. On the first day of a month at 9:00 (`report.cron`) the previous
+month is put together from three sources:
+
+- the ČEZ Distribuce portal (PND) - quarter-hour readings of the metered connection,
+- the SolaX Cloud portal - the inverter's 5 minute history (the open API has none),
+- spotovaelektrina.cz - the quarter-hour spot prices.
+
+Both portals are read with Chrome through Selenium, so Chrome has to be installed (on a
+Raspberry Pi `chromium` and `chromium-driver`, with `report.browser.binary/driver` pointing at
+them; a server without a display needs `report.solax-portal.headless: true`). What the meter
+counted went to and from the grid; whatever the inverter counted beyond it went to and from the
+second supply. Export is paid the spot price minus the fee of its month
+(`report.tariff.export-fees`), the grid costs `report.tariff.import-price`, the second supply
+has its day and night prices and a monthly surcharge for taking more than was sent.
+
+Everything is exported to `report.directory` (`<data-dir>/reports`), a folder per source and
+year - the layout of SolaxStatistics, so its `data` folder can be copied in and its months show
+up at once: the downloaded CSVs (a month is never downloaded twice), `summary_<month>.json`
+with the totals, `detail_<month>.json` with the days and `summary_<month>.xlsx` with quarter
+hours, hours, days, months and years. The workbook is mailed (`spring.mail.*`) to
+`report.mail.recipients`, each in their template - `energy-report.html` (English) or
+`energy-report-cs.html` (Czech). When a step fails, `report.mail.error-recipients` (by default
+the first recipient) get an email saying which step and why, with a screenshot of the portal
+page it stopped on. A report missed while the application was down is made after the next
+start. `report.enabled` switches the schedule on - keep it on in one installation only.
+
 ## Safety limits
 
 - At most 10 Modbus writes per 12 hours, counted in the database across restarts; running out
@@ -108,6 +136,8 @@ second supply, and a running sale stops when the switch flips to it.
   recorded can be shown (raw samples are kept `stats.sample-retention`, 400 days by default).
 - **Statistics** - daily energies and money (spot price at the moment of export, the second
   supply at its fixed price), today's power curve.
+- **Reports** - the monthly reports: every month's totals (searchable by month or year,
+  sortable), its days and best export days, the Excel file, and making a month again.
 - **Automation** - how the inverter is driven, and each module with its values, schedules and
   rules as tables, today's plan and an on/off switch.
 
@@ -188,6 +218,7 @@ runner in the home network (`runs-on: self-hosted`).
 backend/   Spring Boot application
   inverter/   modbus (TCP client, guards, registers), cloud, control
   automation/ battery, export, weather, selling, charging
+  report/     the monthly report: portals, calculation, Excel, mail
   gpio/ prices/ weather/ stats/ season/ activity/ logging/ api/
 frontend/  Angular dashboard (installable web application), packaged into the backend jar
 deploy/    systemd unit, environment template, the server side of the deployment

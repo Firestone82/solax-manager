@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+    <title>FVE - Monthly report of {{date}} failed</title>
+    <style>
+        :root {
+            color-scheme: light dark;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html {
+            font-size: 16px;
+        }
+
+        body {
+            margin: 0;
+            padding: 24px;
+            font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+            background: #f6f8fb;
+            color: #0f172a;
+            line-height: 1.5;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+
+        .wrap {
+            max-width: 780px;
+            margin: 0 auto;
+            background: #ffffff;
+            border-radius: 16px;
+            box-shadow: 0 10px 30px rgba(2, 6, 23, .08);
+            overflow: hidden;
+            border: 1px solid #eef2f7;
+        }
+
+        .header {
+            padding: 20px 24px;
+            background: radial-gradient(1200px 500px at -10% -30%, #eef2ff 0%, #ffffff 60%);
+            border-bottom: 1px solid #edf2f7;
+        }
+
+        .title {
+            margin: 0;
+            font-size: clamp(18px, 2.2vw + 12px, 24px);
+            font-weight: 800;
+            letter-spacing: .2px;
+        }
+
+        .chip {
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: .4px;
+            padding: 6px 10px;
+            border-radius: 999px;
+            background: #eef2ff;
+            color: #4338ca;
+            border: 1px solid #e0e7ff;
+            white-space: nowrap;
+        }
+
+        /* Sections only pad their top, so neighbouring sections are not separated by two paddings.
+           The last one (before the footer) also pads its bottom; :last-child would not match it and is unreliable in email clients */
+        .section {
+            padding: 20px 24px 0;
+        }
+
+        .section-last {
+            padding-bottom: 20px;
+        }
+
+        /* Columns are laid out with tables, as email clients (Gmail, Outlook) ignore CSS grid and flexbox */
+        .layout {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .cell-left,
+        .cell-right {
+            width: 50%;
+            vertical-align: top;
+        }
+
+        .cell-left {
+            padding: 0 6px 12px 0;
+        }
+
+        .cell-right {
+            padding: 0 0 12px 6px;
+        }
+
+        /* The gap is only between rows, below the last one the section padding follows */
+        .row-last .cell-left,
+        .row-last .cell-right {
+            padding-bottom: 0;
+        }
+
+        .card {
+            border: 1px solid #eef2f7;
+            background: #fbfdff;
+            border-radius: 12px;
+            padding: 14px;
+        }
+
+        .label {
+            font-size: 12px;
+            color: #6b7280;
+            text-transform: uppercase;
+            letter-spacing: .6px;
+        }
+
+        .value {
+            margin-top: 6px;
+            font-size: clamp(18px, 2.2vw + 10px, 22px);
+            font-weight: 800;
+        }
+
+        .muted {
+            color: #64748b;
+            font-weight: 600;
+            font-size: 13px;
+        }
+
+        @media (max-width: 760px) {
+            .columns .cell-left,
+            .columns .cell-right {
+                display: block;
+                width: 100% !important;
+                padding: 0 0 12px 0 !important;
+            }
+
+            .columns .cell-right {
+                padding-bottom: 0 !important;
+            }
+        }
+
+        .table-wrap {
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            border-radius: 12px;
+            border: 1px solid #eef2f7;
+            background: #ffffff;
+        }
+
+        .table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 0;
+            font-size: 14px;
+        }
+
+        .table th, .table td {
+            padding: 10px 12px;
+            text-align: left;
+        }
+
+        .table thead th {
+            background: #f8fafc;
+            color: #475569;
+            font-weight: 700;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        .table tbody tr + tr td {
+            border-top: 1px solid #eef2f7;
+        }
+
+        .foot {
+            padding: 14px 24px;
+            font-size: 12px;
+            color: #64748b;
+            border-top: 1px solid #edf2f7;
+            background: #fcfcfd;
+            text-align: center;
+        }
+
+        .mono {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+        }
+
+        @media (max-width: 480px) {
+            body {
+                padding: 16px;
+            }
+
+            .section {
+                padding: 16px 16px 0;
+            }
+
+            .section-last {
+                padding-bottom: 16px;
+            }
+
+            .header {
+                padding: 16px;
+            }
+        }
+
+        @supports (padding: max(0px)) {
+            body {
+                padding-left: max(16px, env(safe-area-inset-left));
+                padding-right: max(16px, env(safe-area-inset-right));
+            }
+        }
+
+        /* Dark mode overrides without CSS variables */
+        @media (prefers-color-scheme: dark) {
+            body {
+                background: #0f172a;
+                color: #f1f5f9;
+            }
+
+            .wrap {
+                background: #1e293b;
+                border: 1px solid #334155;
+                box-shadow: 0 10px 30px rgba(0, 0, 0, .6);
+            }
+
+            .header {
+                background: radial-gradient(1200px 500px at -10% -30%, #1e293b 0%, #0f172a 60%);
+                border-bottom: 1px solid #334155;
+            }
+
+            .chip {
+                background: #312e81;
+                color: #e0e7ff;
+                border: 1px solid #4338ca;
+            }
+
+            .card {
+                border: 1px solid #334155;
+                background: #1e293b;
+            }
+
+            .label {
+                color: #94a3b8;
+            }
+
+            .muted {
+                color: #94a3b8;
+            }
+
+            .table-wrap {
+                border: 1px solid #334155;
+                background: #1e293b;
+            }
+
+            .table thead th {
+                background: #1e293b;
+                color: #94a3b8;
+                border-bottom: 1px solid #475569;
+            }
+
+            .table tbody tr + tr td {
+                border-top: 1px solid #334155;
+            }
+
+            .foot {
+                color: #94a3b8;
+                border-top: 1px solid #334155;
+                background: #1e293b;
+            }
+        }
+
+    </style>
+</head>
+<body>
+<div class="wrap" role="region" aria-label="Monthly report error">
+    <div class="header">
+        <table class="layout" role="presentation" cellpadding="0" cellspacing="0">
+            <tr>
+                <td valign="middle"><h1 class="title">The report could not be made</h1></td>
+                <td align="right" valign="middle"><span class="chip">{{date}}</span></td>
+            </tr>
+        </table>
+    </div>
+
+    <div class="section">
+        <table class="layout kpis" role="list" cellpadding="0" cellspacing="0">
+            <tr>
+                <td class="cell-left" width="50%" valign="top" role="listitem">
+                    <div class="card">
+                        <div class="label">Step</div>
+                        <div class="value" style="font-size:18px;">{{step}}</div>
+                    </div>
+                </td>
+                <td class="cell-right" width="50%" valign="top" role="listitem">
+                    <div class="card">
+                        <div class="label">Started</div>
+                        <div class="value" style="font-size:18px;">{{timestamp}} <span class="muted">({{trigger}})</span></div>
+                    </div>
+                </td>
+            </tr>
+        </table>
+    </div>
+
+    <div class="section">
+        <div class="label" style="margin-bottom:6px;">What happened</div>
+        <p style="margin:0 0 12px;">{{message}}</p>
+        <p class="muted" style="margin:0;">After fixing the cause the report can be run again from the dashboard: Reporty – Zpracovat znovu. Data downloaded so far are kept, only what is missing is downloaded again.</p>
+    </div>
+
+    <div class="section section-last">
+        <div class="label" style="margin-bottom:6px;">Details</div>
+        <pre style="margin:0; white-space:pre-wrap; word-break:break-word; font-size:12px; line-height:1.45;">{{details}}</pre>
+    </div>
+
+    <div class="foot">&copy; 2025-{{year}} • Solax Manager – monthly report</div>
+</div>
+</body>
+</html>
