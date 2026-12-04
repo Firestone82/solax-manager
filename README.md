@@ -188,29 +188,32 @@ See `deploy/solax-manager.service` and `deploy/solax-manager.env.example`. Data 
 `data/solax-manager.db`, logs in `logs/` - one file per day, past months zipped into
 `logs/archive/<yyyy-MM>.zip`.
 
-## CI/CD
+## CI and deployment
 
-`.github/workflows/ci-cd.yml` builds and tests every push and pull request (`mvn verify`, the
-dashboard included) and keeps the jar as an artifact. A push to `master` then deploys it: the jar
-and `deploy/remote-deploy.sh` are copied to the server over SSH, the script swaps the jar in,
-restarts the service and waits for `/actuator/health`; if the new version does not come up, it
-puts the previous one back.
+`.github/workflows/ci-cd.yml` builds and tests every push to `master` and every pull request
+(`mvn verify`, the dashboard included) and keeps the jar as an artifact. It does not deploy: the
+Raspberry Pi is not reachable from GitHub's runners.
 
-One-time setup:
+Deploy from a machine in the home network:
 
-1. A key for the pipeline: `ssh-keygen -t ed25519 -f deploy_key -C github-actions -N ""`; add
-   `deploy_key.pub` to `~/.ssh/authorized_keys` of the service account on the server.
-2. Let that account restart the service without a password
-   (`/etc/sudoers.d/solax-manager-deploy`):
-   `pi ALL=(root) NOPASSWD: /usr/bin/systemctl restart solax-manager`
-3. In the repository, environment `production`: secrets `DEPLOY_SSH_KEY` (contents of
-   `deploy_key`) and `DEPLOY_KNOWN_HOSTS` (`ssh-keyscan -p <port> <host>`); variables
-   `DEPLOY_HOST`, `DEPLOY_USER`, optionally `DEPLOY_PORT`, `DEPLOY_DIR`, `DEPLOY_SERVICE`.
-   Without `DEPLOY_HOST` the deploy is skipped.
+```
+deploy/deploy.sh              # Linux, macOS, Git Bash
+.\deploy\deploy.ps1            # Windows PowerShell
+```
 
-GitHub's runners deploy from the internet, so the server has to be reachable there (a
-forwarded SSH port, a VPN such as Tailscale), or the deploy job has to run on a self-hosted
-runner in the home network (`runs-on: self-hosted`).
+The script builds the jar (`--no-build` / `-NoBuild` takes the existing one, `--skip-tests` /
+`-SkipTests` skips the tests), copies it with `deploy/remote-deploy.sh` to `<dir>/incoming/`
+over SSH and runs it there: the jar is swapped in, the service restarted and
+`/actuator/health` awaited; if the new version does not come up, the previous one is put back.
+A service that is not enabled only gets the new jar.
+
+Defaults: `root@raspberrypi:22`, directory `/srv/SolaxManager`, service `solax-manager`, key
+`~/.ssh/solax_manager_deploy` and host keys `~/.ssh/solax_manager_known_hosts` when those files
+exist. Override them with `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PORT`, `DEPLOY_DIR`,
+`DEPLOY_SERVICE`, `DEPLOY_KEY`, `DEPLOY_KNOWN_HOSTS` (or the PowerShell parameters).
+An account other than root needs to restart the service without a password
+(`/etc/sudoers.d/solax-manager-deploy`):
+`pi ALL=(root) NOPASSWD: /usr/bin/systemctl restart solax-manager`
 
 ## Layout
 
@@ -221,6 +224,6 @@ backend/   Spring Boot application
   report/     the monthly report: portals, calculation, Excel, mail
   gpio/ prices/ weather/ stats/ season/ activity/ logging/ api/
 frontend/  Angular dashboard (installable web application), packaged into the backend jar
-deploy/    systemd unit, environment template, the server side of the deployment
-.github/   CI/CD workflow
+deploy/    systemd unit, environment template, deployment scripts
+.github/   CI workflow
 ```

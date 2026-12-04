@@ -1,16 +1,7 @@
-# Build and test on every push and pull request; from master, deploy to the server over SSH.
-#
-# Deployment needs (Settings -> Secrets and variables -> Actions, environment "production"):
-#   secrets  DEPLOY_SSH_KEY      private key whose public half is in the server's authorized_keys
-#            DEPLOY_KNOWN_HOSTS  the server's host key line(s): ssh-keyscan -p <port> <host>
-#   vars     DEPLOY_HOST         address the runner can reach
-#            DEPLOY_USER         account on the server (the one the service runs as)
-#            DEPLOY_PORT         SSH port (default 22)
-#            DEPLOY_DIR          installation directory (default /home/<user>/solax-manager)
-#            DEPLOY_SERVICE      systemd unit (default solax-manager)
-# Without DEPLOY_HOST the deploy job is skipped. See README "CI/CD".
+# Build and test every push to master and every pull request. Deployment to the Raspberry Pi is
+# done from a machine in the home network with deploy/deploy.sh or deploy/deploy.ps1.
 
-name: CI/CD
+name: CI
 
 on:
   push:
@@ -64,55 +55,3 @@ jobs:
           path: backend/target/solax-manager.jar
           if-no-files-found: error
           retention-days: 14
-
-  deploy:
-    name: Deploy to the server
-    needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && vars.DEPLOY_HOST != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment: production
-    concurrency:
-      group: deploy-production
-      cancel-in-progress: false
-    env:
-      HOST: ${{ vars.DEPLOY_HOST }}
-      USER_NAME: ${{ vars.DEPLOY_USER }}
-      PORT: ${{ vars.DEPLOY_PORT || '22' }}
-      DIR: ${{ vars.DEPLOY_DIR || format('/home/{0}/solax-manager', vars.DEPLOY_USER) }}
-      SERVICE: ${{ vars.DEPLOY_SERVICE || 'solax-manager' }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          sparse-checkout: deploy
-
-      - uses: actions/download-artifact@v5
-        with:
-          name: solax-manager
-          path: dist
-
-      - name: SSH key and host key
-        env:
-          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-        run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 644 ~/.ssh/known_hosts
-
-      - name: Upload
-        run: |
-          ssh -i ~/.ssh/deploy_key -p "$PORT" -o BatchMode=yes "$USER_NAME@$HOST" "mkdir -p '$DIR/incoming'"
-          scp -i ~/.ssh/deploy_key -P "$PORT" -o BatchMode=yes \
-            dist/solax-manager.jar deploy/remote-deploy.sh "$USER_NAME@$HOST:$DIR/incoming/"
-
-      - name: Switch over, restart and check
-        run: |
-          ssh -i ~/.ssh/deploy_key -p "$PORT" -o BatchMode=yes "$USER_NAME@$HOST" \
-            "bash '$DIR/incoming/remote-deploy.sh' '$DIR' '$SERVICE'"
-
-      - name: Forget the key
-        if: always()
-        run: rm -f ~/.ssh/deploy_key
