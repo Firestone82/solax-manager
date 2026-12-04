@@ -4,11 +4,12 @@ import { DayPicker } from '../../components/day-picker/day-picker';
 import { Legend } from '../../components/legend/legend';
 import { LineChart, LineSeries } from '../../components/line-chart/line-chart';
 import { ApiService } from '../../core/api.service';
-import { DashboardStore } from '../../core/dashboard.store';
+import { DashboardStore, remember, stored } from '../../core/dashboard.store';
 import { addDays, dayLabel, getZone, kwh, money, num1, num2, percent, power, shortDay, time, today } from '../../core/format';
 import { hiddenSeries, LegendItem } from '../../core/legend';
 import { DailyStats, Sample } from '../../core/models';
 import { zonedToIso } from '../../core/zoned';
+import { curvePoints } from './curve';
 import { summarize } from './stats-summary';
 
 const ENERGY: { key: keyof DailyStats; label: string; color: string }[] = [
@@ -43,6 +44,9 @@ export class StatsPage implements OnInit, OnDestroy {
   protected readonly loaded = signal(false);
 
   protected readonly curveDay = signal(today());
+  /** Averaging of the day's course, minutes (1 = every sample). */
+  protected readonly curveSteps = [1, 5, 15];
+  protected readonly curveStep = signal(Number(stored('stats.curveStep', '15')) || 15);
   protected readonly samples = signal<Sample[]>([]);
   protected readonly samplesLoading = signal(true);
 
@@ -159,17 +163,23 @@ export class StatsPage implements OnInit, OnDestroy {
     to: Date.parse(zonedToIso(addDays(this.curveDay(), 1), '00:00', getZone())),
   }));
 
-  protected readonly curveTimes = computed(() => this.samples().map((s) => Date.parse(s.ts)));
+  protected setCurveStep(minutes: number): void {
+    this.curveStep.set(minutes);
+    remember('stats.curveStep', String(minutes));
+  }
+
+  private readonly points = computed(() => curvePoints(this.samples(), this.curveStep()));
+  protected readonly curveTimes = computed(() => this.points().map((p) => p.ts));
+  protected readonly curveTitles = computed(() => this.points().map((p) => p.title));
 
   protected readonly curveSeries = computed<LineSeries[]>(() => {
-    const s = this.samples();
-    const pos = (v: number | null) => (v == null ? null : Math.max(0, v));
+    const p = this.points();
     return [
-      { key: 'pv', label: 'výroba', color: 'var(--sun)', values: s.map((x) => x.pv), area: true },
-      { key: 'load', label: 'spotřeba', color: 'var(--ink-soft)', values: s.map((x) => x.load) },
-      { key: 'export', label: 'do sítě', color: 'var(--accent)', values: s.map((x) => pos(x.grid)) },
-      { key: 'import', label: 'ze sítě', color: 'var(--danger)', values: s.map((x) => pos(x.grid == null ? null : -x.grid)) },
-      { key: 'soc', label: 'nabití baterie', color: 'var(--success)', values: s.map((x) => x.soc), axis: 'right', dashed: true },
+      { key: 'pv', label: 'výroba', color: 'var(--sun)', values: p.map((x) => x.pv), area: true },
+      { key: 'load', label: 'spotřeba', color: 'var(--ink-soft)', values: p.map((x) => x.load) },
+      { key: 'export', label: 'do sítě', color: 'var(--accent)', values: p.map((x) => x.export) },
+      { key: 'import', label: 'ze sítě', color: 'var(--danger)', values: p.map((x) => x.import) },
+      { key: 'soc', label: 'nabití baterie', color: 'var(--success)', values: p.map((x) => x.soc), axis: 'right', dashed: true },
     ];
   });
   protected readonly curveLegend: LegendItem[] = [

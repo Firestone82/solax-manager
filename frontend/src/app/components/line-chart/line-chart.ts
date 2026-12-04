@@ -79,6 +79,8 @@ export interface LineSeries {
 export class LineChart {
   /** Epoch millis of every point. */
   readonly times = input.required<number[]>();
+  /** Tooltip heading of each point (e.g. the interval it averages); its time by default. */
+  readonly titles = input<string[] | null>(null);
   readonly series = input.required<LineSeries[]>();
   readonly from = input.required<number>();
   readonly to = input.required<number>();
@@ -165,7 +167,7 @@ export class LineChart {
     if (i == null || !g) return null;
     return {
       x: g.xs[i],
-      title: clock(this.times()[i]),
+      title: this.titles()?.[i] ?? clock(this.times()[i]),
       rows: this.visible().map((s) => ({
         label: s.label,
         color: s.color,

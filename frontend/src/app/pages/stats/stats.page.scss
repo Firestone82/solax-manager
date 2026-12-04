@@ -17,6 +17,13 @@
   margin: 0;
 }
 
+.curve-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 h1 {
   font-size: var(--step-2);
 }
