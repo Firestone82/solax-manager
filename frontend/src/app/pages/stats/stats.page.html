@@ -1,0 +1,122 @@
+<section class="panel">
+  <header class="head">
+    <h1>Statistiky</h1>
+    <div class="segmented" role="group" aria-label="Období">
+      @for (r of ranges; track r) {
+        <button type="button" [class.on]="range() === r" [attr.aria-pressed]="range() === r" (click)="setRange(r)">
+          {{ r === 365 ? 'rok' : r + ' dní' }}
+        </button>
+      }
+    </div>
+  </header>
+
+  @if (error(); as e) {
+    <p class="error" role="alert">{{ e }}</p>
+  }
+
+  @if (!loaded() && !error()) {
+    <div class="skeleton" style="height: 5rem"></div>
+  } @else {
+    <div class="totals">
+      <div class="total"><span class="t-label">Vyrobeno</span><span class="t-value sun">{{ fmt.kwh(totals().yieldKwh) }}</span></div>
+      <div class="total"><span class="t-label">Do sítě</span><span class="t-value grid">{{ fmt.kwh(totals().exportKwh) }}</span></div>
+      <div class="total"><span class="t-label">Ze sítě</span><span class="t-value">{{ fmt.kwh(totals().importKwh) }}</span></div>
+      <div class="total"><span class="t-label">Vlastní spotřeba výroby</span><span class="t-value">{{ fmt.percent(totals().selfConsumption) }}</span></div>
+      <div class="total"><span class="t-label">Soběstačnost</span><span class="t-value">{{ fmt.percent(totals().autarky) }}</span></div>
+    </div>
+    <div class="totals">
+      <div class="total"><span class="t-label">Výnos z dodávky</span><span class="t-value ok">{{ fmt.money(totals().exportRevenue) }}</span></div>
+      <div class="total"><span class="t-label">Prodej baterie</span><span class="t-value sell">{{ fmt.money(totals().soldRevenue) }}</span>
+        <span class="t-note">za {{ fmt.kwh(totals().soldKwh) }}</span></div>
+      <div class="total"><span class="t-label">Nákup ze sítě</span><span class="t-value bad">{{ fmt.money(totals().importCost) }}</span></div>
+      <div class="total"><span class="t-label">Bilance</span><span class="t-value" [class.ok]="totals().net >= 0" [class.bad]="totals().net < 0">{{ fmt.money(totals().net) }}</span></div>
+    </div>
+    <p class="note small muted">
+      Peníze jsou spotová cena v okamžiku dodávky nebo odběru (druhá přípojka za pevnou cenu), bez distribučních poplatků.
+      Vlastní spotřeba je podíl výroby, který neodešel do sítě (prodej z baterie se nepočítá); soběstačnost je podíl spotřeby
+      domu, který nešel ze sítě (nabíjení baterie ze sítě se do spotřeby domu nepočítá). Obojí jde ze součtů střídače po dnech,
+      takže jde o odhad.
+    </p>
+  }
+</section>
+
+<section class="panel">
+  <h2>Energie po dnech</h2>
+  <app-bar-chart [categories]="categories()" [series]="energySeries()" [hidden]="energyHidden()" [format]="formatKwh"
+                 [tickFormat]="tickKwh" label="Energie po dnech" />
+  <app-legend [items]="energyLegend" [(hidden)]="energyHidden" />
+</section>
+
+<section class="panel">
+  <header class="head">
+    <h2>{{ curveTitle() }}</h2>
+    <app-day-picker label="Den průběhu" [day]="curveDay()" [today]="today()" [min]="store.historyFrom()" [allowTomorrow]="false"
+                    (dayChange)="setCurveDay($event)" />
+  </header>
+  @if (samplesLoading()) {
+    <div class="skeleton" style="height: 260px"></div>
+  } @else {
+    <app-line-chart [times]="curveTimes()" [series]="curveSeries()" [from]="curveRange().from" [to]="curveRange().to"
+                    [hidden]="curveHidden()" [format]="formatCurve" [tickFormat]="tickPower" label="Výkon a nabití baterie během dne"
+                    empty="Pro tento den nejsou uložené vzorky – zapisují se každou minutu." />
+  }
+  <app-legend [items]="curveLegend" [(hidden)]="curveHidden" />
+</section>
+
+<div class="charts">
+  <section class="panel">
+    <h2>Peníze po dnech</h2>
+    <app-bar-chart [categories]="categories()" [series]="moneySeries()" [hidden]="moneyHidden()" [format]="formatMoney"
+                   [tickFormat]="tickMoney" label="Výnos a náklady po dnech" />
+    <app-legend [items]="moneyLegend" [(hidden)]="moneyHidden" />
+  </section>
+
+  <section class="panel">
+    <h2>Baterie po dnech</h2>
+    <app-bar-chart [categories]="categories()" [series]="batterySeries()" [hidden]="batteryHidden()" [format]="formatPercent"
+                   [tickFormat]="formatPercent" label="Nejnižší a nejvyšší nabití baterie po dnech"  />
+    <app-legend [items]="batteryLegend" [(hidden)]="batteryHidden" />
+  </section>
+</div>
+
+@if (days().length) {
+  <section class="panel">
+    <h2>Dny</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Den</th>
+            <th scope="col">Vyrobeno</th>
+            <th scope="col">Do sítě</th>
+            <th scope="col">Ze sítě</th>
+            <th scope="col">Do baterie</th>
+            <th scope="col">Z baterie</th>
+            <th scope="col">Výnos</th>
+            <th scope="col">Prodej baterie</th>
+            <th scope="col">Nákup</th>
+            <th scope="col">Baterie</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (d of days().slice().reverse(); track d.day) {
+            <tr>
+              <th scope="row">{{ fmt.shortDay(d.day) }}</th>
+              <td>{{ fmt.kwh(d.yieldKwh) }}</td>
+              <td>{{ fmt.kwh(d.exportKwh) }}</td>
+              <td>{{ fmt.kwh(d.importKwh) }}</td>
+              <td>{{ fmt.kwh(d.chargedKwh) }}</td>
+              <td>{{ fmt.kwh(d.dischargedKwh) }}</td>
+              <td>{{ fmt.money(d.exportRevenue) }}</td>
+              <td>{{ d.soldKwh > 0 ? fmt.money(d.soldRevenue) : '–' }}</td>
+              <td>{{ fmt.money(d.importCost) }}</td>
+              <td>{{ d.minSoc ?? '–' }}–{{ d.maxSoc ?? '–' }} %</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+} @else if (loaded()) {
+  <p class="muted">Statistiky se plní od spuštění aplikace – první den se objeví po pár minutách provozu.</p>
+}

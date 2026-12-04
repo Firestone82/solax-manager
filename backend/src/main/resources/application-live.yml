@@ -1,0 +1,38 @@
+# Real tests from a PC on the home network: the real inverter (Modbus + SolaX Cloud), spot
+# prices and weather. A PC has no GPIO, so the supply is reported as gpio.default-state
+# (the metered grid).
+#
+# Credentials are not here. They live in config/application-live.yml next to the project
+# root (ignored by git); Spring Boot reads that file on top of this one when the
+# application is started from the project root:
+#
+#   java -jar backend/target/solax-manager.jar --spring.profiles.active=live
+#
+# Before starting it, stop the old application on the Raspberry Pi - two programs driving
+# one inverter fight over its work mode, and the inverter takes only a few Modbus
+# connections at a time.
+
+# A database and logs of their own, apart from those of the production run.
+app:
+  data-dir: data/live
+
+logs:
+  directory: logs/live
+  archive-directory: logs/live/archive
+
+# The modules start switched off, so the first run only watches and nothing is written by
+# the automation. Switch them on in Automatizace one by one - the switch is stored in the
+# database and wins over these defaults from then on.
+automation:
+  battery:
+    enabled: false
+  export:
+    enabled: false
+  weather:
+    enabled: false
+  selling:
+    enabled: false
+
+logging:
+  level:
+    me.firestone82.solaxmanager: DEBUG

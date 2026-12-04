@@ -1,0 +1,348 @@
+/** Mirrors of the backend DTOs (me.firestone82.solaxmanager.api). Times are ISO instants. */
+
+export type WorkMode = 'SELF_USE' | 'FEED_IN_PRIORITY' | 'BACKUP' | 'MANUAL';
+export type SupplyState = 'HIGH' | 'LOW';
+export type Transport = 'CLOUD' | 'MODBUS';
+
+export interface AppConfig {
+  allowControl: boolean;
+  currency: string;
+  pvPeak: number;
+  refreshSeconds: number;
+  zone: string;
+  /** No GPIO input (not a Raspberry Pi) - the supply is always the default. */
+  supplyFixed: boolean;
+  reserveSoc: number;
+  maxExport: number;
+  defaultChargePower: number;
+  /** First day anything was recorded - how far back the dashboard can go. */
+  historyFrom: string;
+}
+
+export interface InverterSnapshot {
+  readAt: string;
+  modbus: boolean;
+  cloud: boolean;
+  batterySoc: number | null;
+  batterySoh: number | null;
+  batteryPower: number | null;
+  batteryTemperature: number | null;
+  pvPower: number | null;
+  gridPower: number | null;
+  loadPower: number | null;
+  inverterPower: number | null;
+  inverterTemperature: number | null;
+  workMode: WorkMode | null;
+  exportLimit: number | null;
+  remoteControl: boolean | null;
+  deviceStatus: number | null;
+  dailyYield: number | null;
+  dailyExport: number | null;
+  dailyImport: number | null;
+  dailyCharged: number | null;
+  dailyDischarged: number | null;
+  inverterSn: string | null;
+}
+
+export interface RemoteSession {
+  id: number;
+  kind: 'DISCHARGE' | 'CHARGE' | 'CHARGE_TO_SOC' | 'MODE_WINDOW';
+  transport: Transport;
+  origin: string;
+  startedAt: string;
+  endsAt: string | null;
+  targetSoc: number | null;
+  power: number;
+  restoreMode: WorkMode | null;
+  state: 'ACTIVE' | 'ENDED';
+  endedAt: string | null;
+  endReason: string | null;
+  mode: WorkMode | null;
+  managed: boolean;
+}
+
+export type PlanState = 'ARMED' | 'RUNNING' | 'DONE' | 'CANCELLED' | 'SKIPPED' | 'FAILED' | 'REJECTED';
+
+export interface SellingPlan {
+  id: number;
+  day: string;
+  start: string;
+  end: string;
+  peakAt: string | null;
+  peakPrice: number | null;
+  averagePrice: number | null;
+  dischargePower: number;
+  /** Selling stops at this charge; null = at the reserve. */
+  stopSoc: number | null;
+  expectedKwh: number | null;
+  expectedRevenue: number | null;
+  manual: boolean;
+  state: PlanState;
+  reason: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DailyStats {
+  day: string;
+  yieldKwh: number;
+  exportKwh: number;
+  importKwh: number;
+  chargedKwh: number;
+  dischargedKwh: number;
+  exportMeteredKwh: number;
+  exportSecondKwh: number;
+  exportRevenue: number;
+  importCost: number;
+  soldKwh: number;
+  soldRevenue: number;
+  minSoc: number | null;
+  maxSoc: number | null;
+}
+
+export interface ModeChange {
+  id: number;
+  ts: string;
+  from: WorkMode | null;
+  to: WorkMode;
+  origin: string;
+  transport: Transport | null;
+}
+
+export interface ModeInfo {
+  effective: WorkMode | null;
+  effectiveLabel: string;
+  persistent: WorkMode | null;
+  persistentLabel: string;
+  window: RemoteSession | null;
+}
+
+export interface Overview {
+  time: string;
+  inverter: { snapshot: InverterSnapshot; workModeLabel: string; deviceStatusLabel: string | null };
+  mode: ModeInfo;
+  supply: SupplyState;
+  supplyLabel: string;
+  supplyFixed: boolean;
+  price: {
+    current: number | null;
+    next: number | null;
+    currentFrom: string | null;
+    currentTo: string | null;
+    secondSupplyPrice: number;
+    exportPaysSpot: boolean;
+    level: string | null;
+    /** The day's cheapest and dearest interval. */
+    dayMin: PriceSlot | null;
+    dayMax: PriceSlot | null;
+  };
+  weather: { currentQuality: number | null; currentLabel: string | null; nextThreeHours: number | null; temperature: number | null };
+  session: RemoteSession | null;
+  selling: SellingPlan | null;
+  modbusBudget: { used: number; limit: number; nextFreeAt: string | null; consecutiveFailures: number };
+  connectivity: { modbusEnabled: boolean; modbusAvailable: boolean; cloudEnabled: boolean; weatherConfigured: boolean };
+  calendar: { season: 'SUMMER' | 'WINTER'; dayOff: boolean; holiday: string | null };
+  today: DailyStats;
+  lastModeChange: ModeChange | null;
+  /** Rebuilt from the records of a past moment rather than read now. */
+  history: boolean;
+}
+
+export interface PriceSlot {
+  start: string;
+  end: string;
+  price: number;
+  level: string | null;
+}
+
+export interface Prices {
+  day: string;
+  slots: PriceSlot[];
+  plans: SellingPlan[];
+  charges: ChargingPlan[];
+  /** Selling and charging remote control sessions of the day. */
+  sessions: RemoteSession[];
+  sellFrom: string;
+  sellTo: string;
+  sellMinPrice: number;
+  exportCloseBelow: number;
+  exportOpenAt: number;
+  exportFrom: string;
+  exportTo: string;
+  secondSupplyPrice: number;
+}
+
+export interface WeatherHour {
+  hour: string;
+  quality: number;
+  weather: string;
+  label: string;
+  cloudCover: number | null;
+  temperature: number | null;
+  past: boolean;
+}
+
+export interface Weather {
+  day: string;
+  hours: WeatherHour[];
+  sunnyThreshold: number;
+  stormThreshold: number;
+  stormClearThreshold: number;
+  configured: boolean;
+}
+
+export interface ModeSegment {
+  from: string;
+  to: string;
+  mode: WorkMode;
+  label: string;
+  origin: string | null;
+}
+
+export interface SupplySegment {
+  from: string;
+  to: string;
+  state: SupplyState;
+}
+
+export interface Timeline {
+  day: string;
+  dayStart: string;
+  dayEnd: string;
+  now: string;
+  modes: ModeSegment[];
+  windows: ModeSegment[];
+  supply: SupplySegment[];
+  supplyFixed: boolean;
+  sessions: RemoteSession[];
+  liveMode: WorkMode | null;
+  liveModeMismatch: boolean;
+}
+
+export interface ActionEntry {
+  id: number;
+  ts: string;
+  module: string;
+  type: string;
+  title: string;
+  detail: string | null;
+  success: boolean;
+  changed: boolean;
+}
+
+export interface PlannedAction {
+  module: string;
+  at: string;
+  until: string | null;
+  title: string;
+  detail: string | null;
+}
+
+export interface Plan {
+  day: string;
+  now: string;
+  planned: PlannedAction[];
+  executed: ActionEntry[];
+}
+
+export interface Fact {
+  label: string;
+  value: string;
+}
+
+export interface InfoTable {
+  title: string;
+  columns: string[];
+  rows: string[][];
+  note: string | null;
+}
+
+export interface PlannedItem {
+  at: string;
+  until: string | null;
+  title: string;
+  detail: string | null;
+}
+
+export interface ModuleInfo {
+  id: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  facts: Fact[];
+  tables: InfoTable[];
+  today: PlannedItem[];
+}
+
+export interface ControlInfo {
+  facts: Fact[];
+  tables: InfoTable[];
+}
+
+export interface StatsRange {
+  from: string;
+  to: string;
+  days: DailyStats[];
+  currency: string;
+}
+
+export interface Sample {
+  ts: string;
+  soc: number | null;
+  pv: number | null;
+  grid: number | null;
+  load: number | null;
+  battery: number | null;
+}
+
+export interface Accepted {
+  accepted: boolean;
+  message: string;
+}
+
+export interface SellingState {
+  current: SellingPlan | null;
+  today: SellingPlan[];
+  enabled: boolean;
+  nextPlanning: string | null;
+  cloudAvailable: boolean;
+  dischargePower: number;
+  /** Every sale stops here at the latest, %. */
+  reserve: number;
+}
+
+export type ChargingPlanState = 'ARMED' | 'RUNNING' | 'DONE' | 'CANCELLED' | 'SKIPPED' | 'FAILED';
+
+export interface ChargingPlan {
+  id: number;
+  day: string;
+  start: string;
+  end: string;
+  power: number;
+  targetSoc: number | null;
+  averagePrice: number | null;
+  expectedKwh: number | null;
+  expectedCost: number | null;
+  state: ChargingPlanState;
+  reason: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ChargingState {
+  day: string;
+  current: ChargingPlan | null;
+  plans: ChargingPlan[];
+  cloudAvailable: boolean;
+  defaultPower: number;
+  maxPower: number;
+}
+
+export interface ChargingSuggestion {
+  start: string;
+  end: string;
+  averagePrice: number;
+  kwh: number;
+  cost: number;
+  reason: string;
+}

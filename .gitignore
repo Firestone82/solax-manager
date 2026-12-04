@@ -1,0 +1,16 @@
+target/
+data/
+logs/
+*.log
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Local configuration with secrets - see deploy/solax-manager.env.example
+*.env
+!*.env.example
+application-local.yml
+/config/application-*.yml
+old-properties.txt

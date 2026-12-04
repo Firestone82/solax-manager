@@ -1,0 +1,497 @@
+@use '@fontsource-variable/atkinson-hyperlegible-next';
+
+/*
+ * Tokens. Three colours carry meaning everywhere - sun (production), battery, grid -
+ * and nothing else is coloured unless something is wrong.
+ */
+:root {
+  /* Palette of the original Solax Automation dashboard. */
+  --paper: #f4f6f9;
+  --surface: #ffffff;
+  --surface-sunk: #f1f5f9;
+  --ink: #0f172a;
+  --ink-soft: #475569;
+  --muted: #64748b;
+  --faint: #94a3b8;
+  --line: #e2e8f0;
+  --line-strong: #cbd5e1;
+
+  --accent: #2563eb;
+  --accent-soft: #dbeafe;
+  --success: #16a34a;
+  --success-soft: #dcfce7;
+  --warning: #d97706;
+  --warning-soft: #fef3c7;
+  --danger: #dc2626;
+  --danger-soft: #fee2e2;
+  --sell: #7c3aed;
+  --sell-soft: #ede9fe;
+  --charge: #0891b2;
+  --charge-soft: #cffafe;
+
+  --price-low: #22c55e;
+  --price-medium: #eab308;
+  --price-high: #ef4444;
+
+  --sun: #f59e0b;
+  --supply-metered: #475569;
+  --supply-second: #be185d;
+
+  --mode-self: var(--success);
+  --mode-feed: var(--accent);
+  --mode-backup: var(--warning);
+  --mode-manual: var(--charge);
+
+  /* kept for components written against the earlier names */
+  --alert: var(--danger);
+  --alert-wash: var(--danger-soft);
+  --grid: var(--accent);
+  --grid-wash: var(--accent-soft);
+  --battery: var(--success);
+  --battery-wash: var(--success-soft);
+  --battery-out: #0d9488;
+  --sun-ink: #b45309;
+  --sun-wash: var(--warning-soft);
+
+  --shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 4px 12px rgba(15, 23, 42, 0.04);
+  --radius-panel: 14px;
+  --radius-control: 8px;
+  --gap: 1.1rem;
+
+  --step--1: 0.8125rem;
+  --step-0: 0.9375rem;
+  --step-1: 1.0625rem;
+  --step-2: 1.5rem;
+  --step-3: 2rem;
+
+  color-scheme: light dark;
+}
+
+/* Dark tokens: with the dark theme picked, or by the system when nothing is picked. */
+@mixin dark-tokens {
+  --paper: #0b1120;
+  --surface: #111827;
+  --surface-sunk: #1a2337;
+  --ink: #e5e7eb;
+  --ink-soft: #cbd5e1;
+  --muted: #9ca3af;
+  --faint: #6b7280;
+  --line: #1f2937;
+  --line-strong: #374151;
+
+  --accent: #60a5fa;
+  --accent-soft: #1e3a5f;
+  --success: #4ade80;
+  --success-soft: #14532d;
+  --warning: #fbbf24;
+  --warning-soft: #78350f;
+  --danger: #f87171;
+  --danger-soft: #7f1d1d;
+  --sell: #a78bfa;
+  --sell-soft: #4c1d95;
+  --charge: #22d3ee;
+  --charge-soft: #164e63;
+
+  --price-low: #4ade80;
+  --price-medium: #fbbf24;
+  --price-high: #f87171;
+
+  --sun: #fbbf24;
+  --sun-ink: #fbbf24;
+  --battery-out: #2dd4bf;
+  --supply-metered: #94a3b8;
+  --supply-second: #f472b6;
+
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.3);
+  color-scheme: dark;
+}
+
+:root[data-theme='dark'] {
+  @include dark-tokens;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    @include dark-tokens;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
+  font-size: var(--step-0);
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  line-height: 1.2;
+  font-weight: 650;
+}
+
+h2 {
+  font-size: var(--step-1);
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow);
+  padding: 1.1rem 1.25rem;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  margin-bottom: 0.35rem;
+}
+
+.card-sub {
+  color: var(--muted);
+  font-size: var(--step--1);
+  margin-bottom: 0.75rem;
+  max-width: 75ch;
+}
+
+/* Segmented switch (Dnes / Zítra, Od teď / Celý den, ...) */
+/* One height for every switch, so the ones side by side line up. */
+:root {
+  --switch-height: 2.25rem;
+}
+
+.segmented {
+  display: inline-flex;
+  align-items: stretch;
+  box-sizing: border-box;
+  height: var(--switch-height);
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface-sunk);
+  border: 1px solid var(--line);
+}
+
+.segmented button {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  background: none;
+  padding: 0 0.8rem;
+  border-radius: 999px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: var(--step--1);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.segmented button.on {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.65rem;
+  border-radius: 999px;
+  font-size: var(--step--1);
+  font-weight: 600;
+  background: var(--surface-sunk);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+.pill.active { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.pill.sell { background: var(--sell-soft); color: var(--sell); border-color: transparent; }
+.pill.ok { background: var(--success-soft); color: var(--success); border-color: transparent; }
+.pill.warn { background: var(--warning-soft); color: var(--warning); border-color: transparent; }
+
+/* Legend under the charts */
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--step--1);
+  color: var(--muted);
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.swatch {
+  display: inline-block;
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 3px;
+}
+
+.swatch.line {
+  height: 0;
+  border-top: 2px dashed currentColor;
+  border-radius: 0;
+}
+
+/* Hover tooltip shared by the charts */
+.chart-tip {
+  position: absolute;
+  z-index: 5;
+  min-width: 10rem;
+  max-width: 18rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-left: 4px solid var(--tip-accent, var(--accent));
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.16);
+  font-size: var(--step--1);
+  pointer-events: none;
+}
+
+.chart-tip strong {
+  display: block;
+  font-size: var(--step-0);
+}
+
+.chart-tip dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.1rem 0.75rem;
+  margin: 0.35rem 0 0;
+}
+
+.chart-tip dt {
+  color: var(--muted);
+}
+
+.chart-tip dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.chart-tip .note {
+  margin-top: 0.35rem;
+  color: var(--ink-soft);
+}
+
+.chart-svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.chart-svg text {
+  fill: var(--muted);
+  font-size: 10px;
+}
+
+.chart-empty {
+  padding: 2.5rem 0;
+  text-align: center;
+  color: var(--muted);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.small {
+  font-size: var(--step--1);
+}
+
+/* Buttons: one solid style for the action that matters, quiet ones for the rest. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.5rem;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  cursor: pointer;
+  font-weight: 600;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--ink-soft);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.btn.danger {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+}
+
+.btn.small {
+  min-height: 2rem;
+  padding: 0.25rem 0.7rem;
+  font-size: var(--step--1);
+}
+
+input[type='number'],
+input[type='time'],
+select {
+  min-height: 2.5rem;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunk);
+  width: 100%;
+}
+
+label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* One quiet scrollbar for the whole application; the gutter is always reserved, so the page
+   does not change width when it becomes scrollable. */
+html {
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 999px;
+  border: 3px solid var(--paper);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--faint);
+}
+
+/* Placeholder while data loads. */
+.skeleton {
+  border-radius: var(--radius-control);
+  background: linear-gradient(90deg, var(--surface-sunk) 0%, color-mix(in srgb, var(--line) 70%, var(--surface-sunk)) 40%,
+    var(--surface-sunk) 80%);
+  background-size: 300% 100%;
+  animation: skeleton 1.4s ease-in-out infinite;
+}
+
+.page-skeleton .skeleton {
+  border-radius: var(--radius-panel);
+}
+
+@keyframes skeleton {
+  from { background-position: 100% 0; }
+  to { background-position: -50% 0; }
+}
+
+/* Dialogs open with a short fade and rise; the backdrop fades in. */
+dialog[open] {
+  animation: dialog-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+dialog[open]::backdrop {
+  animation: backdrop-in 180ms ease-out;
+}
+
+@keyframes dialog-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton,
+  dialog[open],
+  dialog[open]::backdrop {
+    animation: none;
+  }
+}

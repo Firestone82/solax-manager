@@ -1,0 +1,38 @@
+app:
+  scheduling:
+    enabled: false
+
+# Modbus and the cloud stay "REAL" so that every code path runs; the transports themselves are
+# the simulated ones from SimulationTestConfig.
+solax:
+  modbus:
+    mode: REAL
+    request-delay: 1ms
+    max-consecutive-failures: 3
+  cloud:
+    mode: REAL
+  control:
+    verify-timeout: 1500ms
+    verify-interval: 100ms
+    snapshot-cache: 0s
+  # The simulated inverter of the tests.
+  simulation:
+    initial-soc: 62
+    initial-mode: SELF_USE
+    battery-capacity-kwh: 11.6
+    pv-peak-watts: 7200
+    base-load-watts: 450
+    cloud-delay: 200ms
+
+gpio:
+  mode: NONE
+
+prices:
+  mode: REAL
+
+weather:
+  mode: REAL
+
+logging:
+  level:
+    me.firestone82.solaxmanager: INFO

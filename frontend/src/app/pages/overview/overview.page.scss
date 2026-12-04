@@ -1,0 +1,172 @@
+:host {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+}
+
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr);
+  gap: var(--gap);
+  align-items: stretch;
+}
+
+.flow {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.flow-body {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.flow-body app-energy-flow {
+  width: 100%;
+}
+
+.two,
+.ops {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+  align-items: stretch;
+}
+
+/* price and weather: one height, legend at the bottom */
+.chart-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.chart-card app-legend {
+  margin-top: auto;
+  padding-top: 0.75rem;
+}
+
+app-legend {
+  margin-top: 0.6rem;
+}
+
+.chart-card .card-head {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.card-sub.with-toggle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.segmented.small {
+  flex-shrink: 0;
+}
+
+.segmented.small button {
+  padding: 0 0.65rem;
+}
+
+.fill {
+  display: flex;
+  flex-direction: column;
+}
+
+.fill > * {
+  flex: 1;
+}
+
+.past {
+  display: grid;
+  gap: var(--gap);
+  margin-top: 0.5rem;
+}
+
+.past-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 0.75rem;
+  padding: 0 0.25rem;
+}
+
+.past-head h2 {
+  font-size: var(--step-2);
+}
+
+.warnings {
+  margin: 0;
+  padding: 0.75rem 1rem 0.75rem 2rem;
+  border-radius: var(--radius-control);
+  background: var(--warning-soft);
+  border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent);
+  display: grid;
+  gap: 0.25rem;
+}
+
+.chart-note {
+  margin-top: 0.5rem;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+/* loading */
+.chart-skeleton {
+  height: 266px;
+}
+
+.band-skeleton {
+  height: 96px;
+}
+
+.plan-skeleton {
+  height: 190px;
+}
+
+.page-skeleton {
+  display: grid;
+  gap: var(--gap);
+}
+
+.tiles-skeleton {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.tall {
+  min-height: 430px;
+}
+
+.tile-skeleton {
+  height: 136px;
+}
+
+.chart-card-skeleton {
+  height: 420px;
+}
+
+.ops-skeleton {
+  height: 300px;
+}
+
+@media (max-width: 1000px) {
+  .top,
+  .two,
+  .ops {
+    grid-template-columns: 1fr;
+  }
+
+  .tiles-skeleton {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .chart-skeleton {
+    height: 214px;
+  }
+}

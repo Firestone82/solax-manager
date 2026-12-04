@@ -1,0 +1,362 @@
+# =============================================================================
+#  Solax Manager
+#
+#  Every value the automation decides on lives here, so retuning the installation
+#  never needs a code change. Secrets (cloud credentials, API keys) are better given
+#  as environment variables: SOLAX_CLOUD_CLIENT_ID, SOLAX_CLOUD_CLIENT_SECRET,
+#  WEATHER_KEY, ...
+#
+#  Profiles:
+#    (none)  production on the Raspberry Pi
+#    live    tests from a PC against the real installation: own database, modules
+#            off until switched on, credentials in config/application-live.yml
+#
+#  Everything is always real. Off a Raspberry Pi there is no supply switch to read
+#  and the supply is reported as gpio.default-state.
+# =============================================================================
+
+app:
+  zone: Europe/Prague
+  # SQLite database and anything else the application keeps between runs.
+  data-dir: data
+  db-file: solax-manager.db
+
+server:
+  port: 8080
+  shutdown: graceful
+
+spring:
+  application:
+    name: solax-manager
+  jackson:
+    time-zone: ${app.zone}
+  flyway:
+    enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+# -----------------------------------------------------------------------------
+#  Summer / winter
+#  The battery guard and the weather module carry a separate schedule for each
+#  season, because the sun is up for a very different part of the day. The summer
+#  period is given as month-day bounds (inclusive); every other day is winter.
+# -----------------------------------------------------------------------------
+season:
+  summer-from: "04-01"
+  summer-to: "09-30"
+
+# -----------------------------------------------------------------------------
+#  Inverter
+# -----------------------------------------------------------------------------
+solax:
+
+  # Local Modbus TCP link. Instant and authoritative, but every write of a
+  # persistent register wears the inverter's flash - hence the write budget.
+  modbus:
+    # REAL - TCP to the inverter, DISABLED - no Modbus at all
+    mode: REAL
+    host: 192.168.0.30
+    port: 502
+    unit-id: 1
+    # Advanced password used to unlock the inverter for writes (factory default 2014).
+    password: 2014
+    # The inverter drops requests that arrive faster than this.
+    request-delay: 1000ms
+    # The inverter closes idle connections on its own; recycling below that means the
+    # connection is re-opened deliberately instead of dying mid-request.
+    idle-timeout: 30s
+    timeout: 3s
+    # Stop the application when the inverter cannot be reached at start-up, so that
+    # systemd restarts it a little later.
+    fail-fast: true
+    # Safety limits - exceeding either stops the application.
+    max-consecutive-failures: 5
+    max-writes-per-window: 10
+    write-window: 12h
+
+  # SolaX Cloud OpenAPI (https://developer.solaxcloud.com). Free to call and the only
+  # transport that can run remote control sessions without touching persistent registers.
+  cloud:
+    # REAL or DISABLED
+    mode: REAL
+    base-url: https://openapi-eu.solaxcloud.com
+    client-id: ""
+    client-secret: ""
+    plant-id: ""
+    inverter-sn: ""
+    # Empty = look the battery up through the inverter serial number.
+    battery-sn: ""
+    # 1 = residential, 4 = commercial and industrial
+    business-type: 1
+    # The cloud only refreshes every few minutes and the API is rate limited.
+    cache-ttl: 60s
+    timeout: 20s
+    token-refresh-margin: 6h
+    # Follows every "exit remote control" with the documented exit transition (0 W for
+    # 1 s, nextMotion 160). Some inverters otherwise stay in "Normal Mode(R-n)".
+    exit-with-push-power: true
+    # The cloud work mode endpoints insist on SOC bounds; these are sent with them.
+    work-mode-min-soc: 10
+    work-mode-charge-upper-soc: 100
+
+  # Which transport carries which operation, in order of preference. A command sent
+  # over the cloud is verified by reading the value back over Modbus (reads cost no
+  # flash cycles); when it did not arrive within verify-timeout, the next transport
+  # in the list is used.
+  control:
+    work-mode: [CLOUD, MODBUS]
+    # The cloud export endpoint officially supports only NEO and EMS1000+AELIO; on a
+    # hybrid it is usually refused and the Modbus fallback does the job.
+    export-limit: [CLOUD, MODBUS]
+    # Selling and charging. The Modbus fallback is the persistent MANUAL mode, which the
+    # application ends by itself (the session is kept in the database across restarts).
+    remote-control: [CLOUD, MODBUS]
+    verify-timeout: 90s
+    verify-interval: 10s
+    # How long one combined reading is reused.
+    snapshot-cache: 30s
+    # A mode the inverter reports within this time after this application wrote it is
+    # recognised as its own write rather than as a change made elsewhere.
+    attribution-window: 5m
+    # How often the work mode is read back to catch changes made in the SolaX app,
+    # on the inverter's panel or by a schedule stored on it.
+    watch-interval: 60s
+    # How often running remote control sessions are checked.
+    session-guard-interval: 60s
+    # Work mode changes by the automation are time windows: the inverter is made to behave
+    # like the mode by a remote control session that ends on its own, after which it is back
+    # in its persistent work mode - no setting is written. PERSISTENT writes the work mode
+    # instead and restores it when the window ends.
+    remote-modes:
+      SELF_USE: SELF_CONSUME              # mode 6 - self-consumption
+      FEED_IN_PRIORITY: PUSH_POWER_ZERO   # mode 5 - battery idle, surplus to the grid
+      BACKUP: SELF_CONSUME_CHARGE_ONLY    # mode 7 - charge from PV only, never discharge
+    # Confirm a cloud mode window over Modbus before trusting it. Off: the G4 firmware does
+    # not reliably report modes 5-7 in its ModbusPowerControl register.
+    verify-mode-windows: false
+    # Longest window one command carries (the cloud takes a 16 bit number of seconds).
+    max-window: 18h
+
+# -----------------------------------------------------------------------------
+#  Supply switch on GPIO BCM 17: HIGH = metered (CEZ) grid, LOW = second supply.
+# -----------------------------------------------------------------------------
+gpio:
+  # AUTO - the GPIO input on a Raspberry Pi, the default state anywhere else
+  # PI4J - the GPIO input (the default state only if it cannot be opened)
+  # NONE - always the default state
+  mode: AUTO
+  connection-switch-pin: 17
+  debounce: 500ms
+  # Reported without a GPIO input: HIGH = the metered grid, as if the second supply
+  # were disconnected.
+  default-state: HIGH
+
+# -----------------------------------------------------------------------------
+#  Spot prices - https://spotovaelektrina.cz/api (15 minute intervals)
+# -----------------------------------------------------------------------------
+prices:
+  # REAL or DISABLED
+  mode: REAL
+  base-url: https://spotovaelektrina.cz
+  cache-ttl: 15m
+  timeout: 15s
+  # What export to the second supply (switch LOW) is paid, CZK/kWh.
+  second-supply-price: 0.65
+
+# -----------------------------------------------------------------------------
+#  Weather - https://www.meteosource.com
+#  Quality = weather type level + cloud cover / 100. 0 clear, 3-5 overcast/rain,
+#  10+ thunderstorm. Lower is sunnier.
+# -----------------------------------------------------------------------------
+weather:
+  # REAL or DISABLED
+  mode: REAL
+  url: https://www.meteosource.com/api/
+  key: ""
+  lat: 49.7860
+  lon: 18.4762
+  # Used when no coordinates are given.
+  place-id: ""
+  cache-ttl: 15m
+  timeout: 15s
+
+# -----------------------------------------------------------------------------
+#  Statistics and retention
+# -----------------------------------------------------------------------------
+stats:
+  sample-interval: 60s
+  # Raw samples (what the dashboard shows when you go back in time) older than this are
+  # deleted; daily totals are kept forever. A sample a minute is roughly 25 MB a year.
+  sample-retention: 400d
+  action-retention: 400d
+  weather-retention: 400d
+  price-retention: 1100d
+
+# -----------------------------------------------------------------------------
+#  Logs: one file per day in logs/, daily files of past months zipped into
+#  logs/archive/<yyyy-MM>.zip
+# -----------------------------------------------------------------------------
+logs:
+  directory: logs
+  archive-directory: logs/archive
+  archive-cron: "0 15 0 * * *"
+
+# -----------------------------------------------------------------------------
+#  Dashboard
+# -----------------------------------------------------------------------------
+dashboard:
+  # Allows mode changes, charging, selling and module toggles from the browser. The
+  # application has no login of its own - keep it off if the dashboard is reachable
+  # from outside the home network.
+  allow-control: true
+  currency: CZK
+  # Installed PV peak, W - what the production gauge is drawn against.
+  pv-peak: 7200
+  refresh-seconds: 30
+
+# =============================================================================
+#  Automation modules. Each one can be switched off with `enabled`, or
+#  temporarily from the dashboard.
+# =============================================================================
+automation:
+
+  # ---------------------------------------------------------------------------
+  #  Battery charge guard
+  #  Behind schedule in FEED_IN_PRIORITY -> SELF_USE, so production goes to the
+  #  battery. Ahead of schedule in SELF_USE with sun coming -> FEED_IN_PRIORITY.
+  # ---------------------------------------------------------------------------
+  battery:
+    enabled: true
+    cron: "0 5 * * * *"
+    # A battery this far under a checkpoint still counts as having reached it.
+    tolerance: 2
+    # Added to every target at weekends and on public holidays.
+    weekend-increase: 15
+    # No target, weekend increase included, is ever higher than this.
+    target-cap: 90
+    # A feed-in window opened by the guard lasts until the next self-use checkpoint, after
+    # the last one of the day until this time.
+    feed-in-window-end: "17:00"
+    summer:
+      # Hour -> SOC the battery should have by then (FEED_IN_PRIORITY -> SELF_USE when behind).
+      self-use-thresholds:
+        13: 50
+        14: 70
+        15: 90
+      # Hour -> SOC at or above which SELF_USE switches to FEED_IN_PRIORITY.
+      feed-in-thresholds:
+        9: 50
+        10: 70
+    winter:
+      # The winter sun is low and short: checkpoints sit an hour earlier and the
+      # battery has to be fuller before anything is given away.
+      self-use-thresholds:
+        12: 50
+        13: 70
+        14: 85
+      feed-in-thresholds:
+        10: 60
+        11: 75
+    feed-in-weather:
+      enabled: true
+      # At or below this the coming hours count as sunny.
+      max-quality: 2.2
+      look-ahead-hours: 3
+
+  # ---------------------------------------------------------------------------
+  #  Export limit
+  # ---------------------------------------------------------------------------
+  export:
+    enabled: true
+    # Every quarter hour - prices change on the quarter hour.
+    cron: "0 */15 * * * *"
+    active-from: "06:00"
+    active-to: "21:00"
+    power:
+      # Full export - what the installation may put on the grid.
+      maximum: 3950
+      # "Do not export" - not zero, so the meter stays stable.
+      minimum: 20
+      # Midday reduction.
+      midday: 2000
+    price:
+      # Export to the metered grid is closed below this price, CZK/kWh.
+      close-below: 0.5
+      # ... and opened again only at or above this one (hysteresis) ...
+      open-at: 0.8
+      # ... for this many consecutive quarter hours, starting with the current one.
+      open-confirm-slots: 2
+    midday:
+      enabled: true
+      from: "12:00"
+      to: "14:00"
+      # Only on a really sunny midday (quality at or below this).
+      max-quality: 2.2
+
+  # ---------------------------------------------------------------------------
+  #  Weather work mode
+  # ---------------------------------------------------------------------------
+  weather:
+    enabled: true
+    cron: "0 2 * * * *"
+    # At or below this the window counts as sunny -> FEED_IN_PRIORITY.
+    cloudy-threshold: 2.2
+    # Above this a thunderstorm is likely -> BACKUP.
+    storm-threshold: 10.0
+    # BACKUP set by this module is left once the next hour falls below this.
+    storm-clear-threshold: 8.5
+    storm-look-ahead-hours: 2
+    summer:
+      checks:
+        - { at: 7, from: 9, to: 12, min-battery: 20 }
+        - { at: 9, from: 10, to: 14, min-battery: 35 }
+        - { at: 11, from: 12, to: 16, min-battery: 50 }
+    winter:
+      checks:
+        - { at: 8, from: 9, to: 12, min-battery: 35 }
+        - { at: 10, from: 10, to: 13, min-battery: 50 }
+        - { at: 11, from: 11, to: 14, min-battery: 65 }
+
+  # ---------------------------------------------------------------------------
+  #  Grid selling
+  # ---------------------------------------------------------------------------
+  selling:
+    enabled: true
+    # Planned once the day-ahead prices are published.
+    plan-cron: "0 0 16 * * *"
+    search-from: "16:00"
+    # 24:00 = end of the day.
+    search-to: "24:00"
+    # Nothing is sold unless the peak reaches this price, CZK/kWh.
+    min-price: 8.0
+    # Neighbouring intervals at most this far below the peak (and not below min-price)
+    # join the window.
+    price-tolerance: 1.5
+    # SOC the sale requires: sizes the window, and is checked again when it opens
+    # (automatic windows only).
+    min-battery: 50
+    # Reserve left for the night; the discharge always stops here.
+    reserve: 40
+    battery-capacity: 11.6
+    efficiency: 0.92
+    # Battery power during a sale. Above the export limit on purpose: the house is fed
+    # from the battery first, and the inverter's export limit keeps the meter at 3950 W.
+    discharge-power: 4600
+    min-slots: 1
+    max-slots: 16
+    # How often the battery is checked while a sale runs.
+    guard-cron: "0 */2 * * * *"
+
+  # Defaults for manual grid charging from the dashboard.
+  charging:
+    default-power: 5000
+    max-power: 10000
+
+logging:
+  level:
+    root: INFO
+    me.firestone82.solaxmanager: INFO

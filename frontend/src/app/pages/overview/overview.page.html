@@ -1,0 +1,141 @@
+@if (o(); as o) {
+  @if (warnings().length) {
+    <ul class="warnings" role="status">
+      @for (w of warnings(); track w) {
+        <li>{{ w }}</li>
+      }
+    </ul>
+  }
+
+  <section class="top">
+    <article class="panel flow">
+      <header class="card-head">
+        <h2>Toky energie</h2>
+        <span class="muted small">{{ o.mode.effectiveLabel }}@if (o.mode.window) { – dálkově }</span>
+      </header>
+      <div class="flow-body">
+        <app-energy-flow [snapshot]="o.inverter.snapshot" />
+      </div>
+    </article>
+    <app-stat-tiles class="tiles" />
+  </section>
+
+  <section class="two">
+    <article class="panel chart-card">
+      <header class="card-head">
+        <h2>Spotová cena {{ title(store.priceDay()) }}</h2>
+        <app-day-picker label="Den spotové ceny" [day]="store.priceDay()" [today]="store.currentDay()" [min]="store.historyFrom()"
+                        (dayChange)="store.setPriceDay($event)" />
+      </header>
+      <p class="card-sub">{{ priceSummary() || ' ' }}</p>
+      @if (store.pricesLoading()) {
+        <div class="skeleton chart-skeleton" aria-label="Načítám ceny"></div>
+      } @else {
+        <app-price-chart [prices]="store.prices()" [sessions]="store.prices()?.sessions ?? []" [at]="store.refTime()"
+                         [hidden]="priceHidden()" />
+      }
+      <app-legend [items]="priceLegend()" [(hidden)]="priceHidden" />
+    </article>
+
+    <article class="panel chart-card">
+      <header class="card-head">
+        <h2>Kvalita počasí {{ title(store.weatherDay()) }}</h2>
+        <app-day-picker label="Den počasí" [day]="store.weatherDay()" [today]="store.currentDay()" [min]="store.historyFrom()"
+                        (dayChange)="store.setWeatherDay($event)" />
+      </header>
+      <div class="card-sub with-toggle">
+        <span>Nižší je slunečnější: typ počasí (0 jasno, 3–5 zataženo nebo déšť, 10+ bouřka) plus oblačnost / 100.</span>
+        @if (store.weatherDay() === store.currentDay()) {
+          <div class="segmented small" role="group" aria-label="Rozsah">
+            <button type="button" [class.on]="weatherRange() === 'ahead'" (click)="setWeatherRange('ahead')">Od teď</button>
+            <button type="button" [class.on]="weatherRange() === 'day'" (click)="setWeatherRange('day')">Celý den</button>
+          </div>
+        }
+      </div>
+      @if (store.weatherLoading()) {
+        <div class="skeleton chart-skeleton" aria-label="Načítám počasí"></div>
+      } @else {
+        <app-weather-chart [weather]="store.weather()" [from]="weatherWindow().from" [to]="weatherWindow().to" [at]="store.refTime()"
+                           [hidden]="weatherHidden()" />
+      }
+      <app-legend [items]="weatherLegend()" [(hidden)]="weatherHidden" />
+    </article>
+  </section>
+
+  <section class="ops">
+    <article class="panel fill"><app-selling-card /></article>
+    <article class="panel fill"><app-charging-card /></article>
+  </section>
+
+  <article class="panel"><app-quick-actions /></article>
+
+  <section class="past">
+    <header class="past-head">
+      <div>
+        <h2>Průběh dne</h2>
+        <p class="muted small">{{ bottomLabel() }} – režim střídače, plánované akce a aktivita</p>
+      </div>
+      <app-day-picker label="Den průběhu" [day]="store.bottomDay()" [today]="store.currentDay()" [min]="store.historyFrom()"
+                      (dayChange)="store.setBottomDay($event)" />
+    </header>
+
+    <article class="panel">
+      <header class="card-head">
+        <h2>Režim střídače</h2>
+        <span class="muted small">od půlnoci</span>
+      </header>
+      <p class="card-sub">
+        Trvalý režim podle zaznamenaných změn (automatiky i ručních, i z aplikace SolaX). Nad ním okna dálkového řízení
+        (šrafovaně), prodej a nákup; střídač se po každém okně sám vrací do trvalého režimu.
+      </p>
+      @if (store.bottomLoading()) {
+        <div class="skeleton band-skeleton"></div>
+      } @else {
+        <app-mode-chart [timeline]="store.timeline()" [upcoming]="upcoming()" [at]="store.refTime()" [hidden]="modeHidden()" />
+      }
+      @if (modeNote()) {
+        <p class="chart-note">{{ modeNote() }}</p>
+      }
+      <app-legend [items]="modeLegend()" [(hidden)]="modeHidden" />
+    </article>
+
+    <article class="panel">
+      <header class="card-head">
+        <h2>Plánované akce</h2>
+      </header>
+      @if (store.bottomLoading()) {
+        <div class="skeleton plan-skeleton"></div>
+      } @else {
+        <app-plan-chart [plan]="store.plan()" [dayStart]="store.timeline()?.dayStart ?? null" [dayEnd]="store.timeline()?.dayEnd ?? null"
+                        [at]="store.refTime()" [showUpcoming]="store.bottomDay() >= store.currentDay()" [hidden]="planHidden()" />
+      }
+      <app-legend [items]="planLegend" [(hidden)]="planHidden" />
+    </article>
+
+    <article class="panel">
+      <header class="card-head">
+        <h2>Aktivita</h2>
+      </header>
+      <app-activity />
+    </article>
+  </section>
+} @else if (!store.error()) {
+  <div class="page-skeleton" aria-busy="true" aria-label="Načítám stav elektrárny">
+    <div class="top">
+      <div class="skeleton tall"></div>
+      <div class="tiles-skeleton">
+        @for (i of [1, 2, 3, 4, 5, 6, 7, 8, 9]; track i) {
+          <div class="skeleton tile-skeleton"></div>
+        }
+      </div>
+    </div>
+    <div class="two">
+      <div class="skeleton chart-card-skeleton"></div>
+      <div class="skeleton chart-card-skeleton"></div>
+    </div>
+    <div class="ops">
+      <div class="skeleton ops-skeleton"></div>
+      <div class="skeleton ops-skeleton"></div>
+    </div>
+  </div>
+}

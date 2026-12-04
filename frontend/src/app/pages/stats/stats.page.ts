@@ -1,0 +1,179 @@
+import { Component, computed, inject, OnInit, signal } from '@angular/core';
+import { BarCategory, BarChart, BarSeries } from '../../components/bar-chart/bar-chart';
+import { DayPicker } from '../../components/day-picker/day-picker';
+import { Legend } from '../../components/legend/legend';
+import { LineChart, LineSeries } from '../../components/line-chart/line-chart';
+import { ApiService } from '../../core/api.service';
+import { DashboardStore } from '../../core/dashboard.store';
+import { addDays, dayLabel, getZone, kwh, money, num1, num2, percent, power, shortDay, time, today } from '../../core/format';
+import { hiddenSeries, LegendItem } from '../../core/legend';
+import { DailyStats, Sample } from '../../core/models';
+import { zonedToIso } from '../../core/zoned';
+import { summarize } from './stats-summary';
+
+const ENERGY: { key: keyof DailyStats; label: string; color: string }[] = [
+  { key: 'yieldKwh', label: 'vyrobeno', color: 'var(--sun)' },
+  { key: 'exportKwh', label: 'do sítě', color: 'var(--accent)' },
+  { key: 'importKwh', label: 'ze sítě', color: 'var(--danger)' },
+  { key: 'chargedKwh', label: 'do baterie', color: 'var(--success)' },
+  { key: 'dischargedKwh', label: 'z baterie', color: 'var(--battery-out)' },
+];
+
+const MONEY: { key: keyof DailyStats; label: string; color: string }[] = [
+  { key: 'exportRevenue', label: 'výnos z dodávky', color: 'var(--success)' },
+  { key: 'soldRevenue', label: 'z toho prodej baterie', color: 'var(--sell)' },
+  { key: 'importCost', label: 'nákup ze sítě', color: 'var(--danger)' },
+];
+
+/** Daily energies, money and battery over a period, and the course of any day. */
+@Component({
+  selector: 'app-stats-page',
+  imports: [BarChart, LineChart, Legend, DayPicker],
+  templateUrl: './stats.page.html',
+  styleUrl: './stats.page.scss',
+})
+export class StatsPage implements OnInit {
+  private readonly api = inject(ApiService);
+  protected readonly store = inject(DashboardStore);
+
+  protected readonly ranges = [7, 30, 90, 365];
+  protected readonly range = signal(30);
+  protected readonly days = signal<DailyStats[]>([]);
+  protected readonly error = signal<string | null>(null);
+  protected readonly loaded = signal(false);
+
+  protected readonly curveDay = signal(today());
+  protected readonly samples = signal<Sample[]>([]);
+  protected readonly samplesLoading = signal(true);
+
+  protected readonly energyHidden = hiddenSeries('stats.energy');
+  protected readonly moneyHidden = hiddenSeries('stats.money');
+  protected readonly batteryHidden = hiddenSeries('stats.battery');
+  protected readonly curveHidden = hiddenSeries('stats.curve');
+
+  protected readonly fmt = { kwh, money, percent, power, shortDay, time };
+  protected readonly today = today;
+
+  ngOnInit(): void {
+    this.load();
+    this.loadCurve();
+  }
+
+  protected async setRange(days: number): Promise<void> {
+    this.range.set(days);
+    await this.load();
+  }
+
+  protected async setCurveDay(day: string): Promise<void> {
+    this.curveDay.set(day > today() ? today() : day);
+    await this.loadCurve();
+  }
+
+  private async load(): Promise<void> {
+    try {
+      const stats = await this.api.dailyStats(today(-(this.range() - 1)), today());
+      this.days.set(stats.days);
+      this.error.set(null);
+    } catch (e) {
+      this.error.set((e as Error).message);
+    } finally {
+      this.loaded.set(true);
+    }
+  }
+
+  private async loadCurve(): Promise<void> {
+    this.samplesLoading.set(true);
+    try {
+      this.samples.set(await this.api.samples(this.curveDay()));
+    } catch (e) {
+      this.error.set((e as Error).message);
+    } finally {
+      this.samplesLoading.set(false);
+    }
+  }
+
+  protected readonly totals = computed(() => summarize(this.days()));
+
+  /** Every day of the range, empty ones included, so the axis does not jump around. */
+  private readonly series = computed(() => {
+    const byDay = new Map(this.days().map((s) => [s.day, s]));
+    const list: DailyStats[] = [];
+    for (let i = this.range() - 1; i >= 0; i--) {
+      const day = today(-i);
+      list.push(byDay.get(day) ?? emptyDay(day));
+    }
+    return list;
+  });
+
+  protected readonly categories = computed<BarCategory[]>(() =>
+    this.series().map((s) => ({ key: s.day, label: shortDay(s.day), title: dayLabel(s.day) })),
+  );
+
+  protected readonly energySeries = computed<BarSeries[]>(() =>
+    ENERGY.map((e) => ({ key: e.key, label: e.label, color: e.color, values: this.series().map((s) => s[e.key] as number) })),
+  );
+  protected readonly energyLegend: LegendItem[] = ENERGY.map((e) => ({ key: e.key, label: e.label, color: e.color }));
+
+  protected readonly moneySeries = computed<BarSeries[]>(() =>
+    MONEY.map((m) => ({ key: m.key, label: m.label, color: m.color, values: this.series().map((s) => s[m.key] as number) })),
+  );
+  protected readonly moneyLegend: LegendItem[] = MONEY.map((m) => ({ key: m.key, label: m.label, color: m.color }));
+
+  protected readonly batterySeries = computed<BarSeries[]>(() => [
+    { key: 'maxSoc', label: 'nejvýš', color: 'var(--success)', values: this.series().map((s) => s.maxSoc) },
+    { key: 'minSoc', label: 'nejníž', color: 'var(--warning)', values: this.series().map((s) => s.minSoc) },
+  ]);
+  protected readonly batteryLegend: LegendItem[] = [
+    { key: 'maxSoc', label: 'nejvyšší nabití', color: 'var(--success)' },
+    { key: 'minSoc', label: 'nejnižší nabití', color: 'var(--warning)' },
+  ];
+
+  protected readonly formatKwh = (v: number) => `${num1(v)} kWh`;
+  protected readonly formatMoney = (v: number) => money(v);
+  protected readonly formatPercent = (v: number) => `${Math.round(v)} %`;
+  protected readonly tickKwh = (v: number) => (Number.isInteger(v) ? v.toFixed(0) : num1(v));
+  protected readonly tickMoney = (v: number) => v.toFixed(0);
+
+  // ---------------------------------------------------------------- the course of a day
+
+  protected readonly curveRange = computed(() => ({
+    from: Date.parse(zonedToIso(this.curveDay(), '00:00', getZone())),
+    to: Date.parse(zonedToIso(addDays(this.curveDay(), 1), '00:00', getZone())),
+  }));
+
+  protected readonly curveTimes = computed(() => this.samples().map((s) => Date.parse(s.ts)));
+
+  protected readonly curveSeries = computed<LineSeries[]>(() => {
+    const s = this.samples();
+    const pos = (v: number | null) => (v == null ? null : Math.max(0, v));
+    return [
+      { key: 'pv', label: 'výroba', color: 'var(--sun)', values: s.map((x) => x.pv), area: true },
+      { key: 'load', label: 'spotřeba', color: 'var(--ink-soft)', values: s.map((x) => x.load) },
+      { key: 'export', label: 'do sítě', color: 'var(--accent)', values: s.map((x) => pos(x.grid)) },
+      { key: 'import', label: 'ze sítě', color: 'var(--danger)', values: s.map((x) => pos(x.grid == null ? null : -x.grid)) },
+      { key: 'soc', label: 'nabití baterie', color: 'var(--success)', values: s.map((x) => x.soc), axis: 'right', dashed: true },
+    ];
+  });
+  protected readonly curveLegend: LegendItem[] = [
+    { key: 'pv', label: 'výroba', color: 'var(--sun)' },
+    { key: 'load', label: 'spotřeba', color: 'var(--ink-soft)', swatch: 'line' },
+    { key: 'export', label: 'do sítě', color: 'var(--accent)', swatch: 'line' },
+    { key: 'import', label: 'ze sítě', color: 'var(--danger)', swatch: 'line' },
+    { key: 'soc', label: 'nabití baterie (pravá osa)', color: 'var(--success)', swatch: 'dash' },
+  ];
+  protected readonly formatCurve = (v: number, s: LineSeries) => (s.axis === 'right' ? `${Math.round(v)} %` : power(v));
+  protected readonly tickPower = (v: number) =>
+    v === 0 ? '0' : Math.abs(v) >= 1000 ? `${(v / 1000).toLocaleString('cs-CZ', { maximumFractionDigits: 1 })} kW` : `${Math.round(v)} W`;
+
+  protected readonly curveTitle = computed(() => {
+    const day = this.curveDay();
+    return day === today() ? 'Průběh dne – dnes' : `Průběh dne – ${dayLabel(day)}`;
+  });
+}
+
+function emptyDay(day: string): DailyStats {
+  return {
+    day, yieldKwh: 0, exportKwh: 0, importKwh: 0, chargedKwh: 0, dischargedKwh: 0, exportMeteredKwh: 0,
+    exportSecondKwh: 0, exportRevenue: 0, importCost: 0, soldKwh: 0, soldRevenue: 0, minSoc: null, maxSoc: null,
+  };
+}

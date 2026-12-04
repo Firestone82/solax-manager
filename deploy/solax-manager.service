@@ -1,0 +1,27 @@
+# systemd unit for the Raspberry Pi.
+#
+#   sudo install -m 644 deploy/solax-manager.service /etc/systemd/system/
+#   sudo install -m 600 -o pi deploy/solax-manager.env.example /home/pi/solax-manager/solax-manager.env   # then fill it in
+#   sudo systemctl daemon-reload && sudo systemctl enable --now solax-manager
+#
+# The application stops itself (exit code 1) when the inverter is unreachable at start-up
+# (fail-fast), after too many failed Modbus requests in a row, or when the Modbus write budget
+# runs out. Restart=on-failure brings it back after RestartSec; the write budget is stored in the
+# database, so a restart does not hand out a fresh one.
+
+[Unit]
+Description=Solax Manager - automation and dashboard for the Solax X3-Hybrid-G4
+After=network-online.target time-sync.target
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/solax-manager
+EnvironmentFile=/home/pi/solax-manager/solax-manager.env
+ExecStart=/usr/bin/java -Xmx256m -jar /home/pi/solax-manager/solax-manager.jar
+Restart=on-failure
+RestartSec=60
+SuccessExitStatus=143
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,80 @@
+import { Component, computed, inject, OnDestroy, OnInit } from '@angular/core';
+import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { DashboardStore } from './core/dashboard.store';
+import { clock } from './core/format';
+import { ThemeService } from './core/theme';
+
+@Component({
+  selector: 'app-root',
+  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  styleUrl: './app.scss',
+  template: `
+    <header class="bar">
+      <div class="bar-inner">
+        <a class="brand" routerLink="/" aria-label="Domácí elektrárna – přehled">
+          <img src="icon.svg" alt="" width="34" height="34">
+          <span>Domácí elektrárna</span>
+        </a>
+
+        <nav aria-label="Hlavní navigace">
+          <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z" /></svg>
+            Přehled
+          </a>
+          <a routerLink="/statistiky" routerLinkActive="active">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>
+            Statistiky
+          </a>
+          <a routerLink="/moduly" routerLinkActive="active">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></svg>
+            Automatizace
+          </a>
+        </nav>
+
+        <div class="right">
+          @if (status(); as s) {
+            <span class="status" [class.down]="s.down" [title]="s.title">
+              <i aria-hidden="true"></i>{{ s.text }}
+            </span>
+          }
+          <button type="button" class="theme" (click)="theme.toggle()"
+                  [attr.aria-label]="theme.theme() === 'dark' ? 'Přepnout na světlý motiv' : 'Přepnout na tmavý motiv'"
+                  [title]="theme.theme() === 'dark' ? 'Světlý motiv' : 'Tmavý motiv'">
+            @if (theme.theme() === 'dark') {
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" /><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" /></svg>
+            } @else {
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" /></svg>
+            }
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      @if (store.error(); as error) {
+        <p class="error-bar" role="alert">{{ error }}</p>
+      }
+      <router-outlet />
+    </main>
+  `,
+})
+export class App implements OnInit, OnDestroy {
+  protected readonly store = inject(DashboardStore);
+  protected readonly theme = inject(ThemeService);
+
+  /** Whether the dashboard is getting data, and how fresh it is. */
+  protected readonly status = computed(() => {
+    const updated = this.store.lastUpdate();
+    if (this.store.error()) return { text: 'Bez spojení', down: true, title: 'Server neodpovídá' };
+    if (!updated) return null;
+    return { text: `Živě ${clock(updated.getTime())}`, down: false, title: 'Poslední aktualizace dat' };
+  });
+
+  ngOnInit(): void {
+    this.store.start();
+  }
+
+  ngOnDestroy(): void {
+    this.store.stop();
+  }
+}
