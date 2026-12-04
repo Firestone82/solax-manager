@@ -212,6 +212,14 @@ thead th[aria-sort='descending'] {
   text-transform: uppercase;
 }
 
+.period-note {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
 tfoot th,
 tfoot td {
   font-weight: 700;

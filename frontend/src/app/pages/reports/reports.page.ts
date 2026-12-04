@@ -65,14 +65,38 @@ export function totals(r: SummaryRow, surcharge = 0): Totals {
   };
 }
 
-/** Adds the rows up (the self-use rate is left out - a sum of rates means nothing). */
+/** Adds the rows up; the self-use rate is worked out again from the sums, as the report does it. */
 export function sumTotals(rows: Totals[]): Totals {
   const sum = {} as Record<keyof Totals, number>;
   for (const key of Object.keys(rows[0] ?? {}) as (keyof Totals)[]) {
-    sum[key] = key === 'selfUse' ? NaN : rows.reduce((s, r) => s + r[key], 0);
+    sum[key] = rows.reduce((s, r) => s + r[key], 0);
   }
+  if (rows.length) sum.selfUse = sum.consumption === 0 ? 100 : Math.max((sum.selfConsumed / sum.consumption) * 100, 0);
   return sum;
 }
+
+/** "3 měsíce", "5 měsíců". */
+export function monthsCount(n: number): string {
+  return `${n} ${n === 1 ? 'měsíc' : n >= 2 && n <= 4 ? 'měsíce' : 'měsíců'}`;
+}
+
+/** "3 roky", "5 let". */
+export function yearsCount(n: number): string {
+  return `${n} ${n === 1 ? 'rok' : n >= 2 && n <= 4 ? 'roky' : 'let'}`;
+}
+
+/** One row of the table: a year or a month. */
+interface PeriodRow {
+  key: string;
+  label: string;
+  /** Set for a year with fewer than twelve months. */
+  note?: string;
+  excel?: boolean;
+  t: Totals;
+  b: Breakdown;
+}
+
+export type ReportView = 'years' | 'months';
 
 /** What each value that two supplies add up to is made of. */
 export interface Breakdown {
@@ -167,6 +191,8 @@ export class ReportsPage implements OnInit, OnDestroy {
 
   protected readonly query = signal('');
   protected readonly year = signal<number | null>(null);
+  /** The table by years, or by months (of the chosen year); a month opens its days. */
+  protected readonly view = signal<ReportView>('months');
   protected readonly sort = signal<{ key: SortKey; desc: boolean }>({ key: 'month', desc: true });
 
   protected readonly selected = signal<string | null>(null);
@@ -181,7 +207,7 @@ export class ReportsPage implements OnInit, OnDestroy {
   protected readonly monthsHidden = hiddenSeries('reports.months');
   protected readonly daysHidden = hiddenSeries('reports.days');
 
-  protected readonly fmt = { kwh, money, percent, monthLabel, shortDay, dayLabel, stamp, num1 };
+  protected readonly fmt = { yearsCount, kwh, money, percent, monthLabel, shortDay, dayLabel, stamp, num1 };
   protected readonly steps = STEP_LABELS;
   protected readonly triggers = TRIGGER_LABELS;
   protected readonly maxMonth = previousMonth();
@@ -190,7 +216,11 @@ export class ReportsPage implements OnInit, OnDestroy {
   private wasRunning = false;
 
   ngOnInit(): void {
-    const month = this.route.snapshot.queryParamMap.get('mesic');
+    const params = this.route.snapshot.queryParamMap;
+    if (params.get('pohled') === 'roky') this.view.set('years');
+    const year = Number(params.get('rok'));
+    if (year) this.year.set(year);
+    const month = params.get('mesic');
     if (month) void this.select(month, false);
     void this.load();
     this.timer = setInterval(() => void this.load(), 60_000);
@@ -232,26 +262,68 @@ export class ReportsPage implements OnInit, OnDestroy {
     const list = (this.data()?.months ?? [])
       .filter((m) => year == null || m.month.startsWith(String(year)))
       .filter((m) => !q || this.searchText(m).includes(q))
-      .map((m) => {
+      .map((m): PeriodRow => {
         const t = totals(m.total, m.surcharge);
-        return { month: m.month, excel: m.excel, label: monthLabel(m.month), t, b: breakdown(t) };
+        return { key: m.month, excel: m.excel, label: monthLabel(m.month), t, b: breakdown(t) };
       });
-    const value = (r: (typeof list)[number]) => (key === 'month' ? r.month : r.t[key]);
-    return list.sort((a, b) => {
-      const va = value(a);
-      const vb = value(b);
-      const order = va < vb ? -1 : va > vb ? 1 : 0;
-      return desc ? -order : order;
-    });
+    return sortRows(list, key, desc);
   });
 
-  /** Sums of the months shown. */
+  /** Every year with the sums of its months. */
+  protected readonly yearRows = computed(() => {
+    const q = plain(this.query().trim());
+    const { key, desc } = this.sort();
+    const byYear = new Map<string, ReportMonth[]>();
+    for (const m of this.data()?.months ?? []) {
+      const y = m.month.slice(0, 4);
+      byYear.set(y, [...(byYear.get(y) ?? []), m]);
+    }
+    const list = [...byYear].filter(([y]) => !q || y.includes(q)).map(([y, months]): PeriodRow => {
+      const t = sumTotals(months.map((m) => totals(m.total, m.surcharge)));
+      return { key: y, label: y, note: months.length < 12 ? monthsCount(months.length) : undefined, t, b: breakdown(t) };
+    });
+    return sortRows(list, key, desc);
+  });
+
+  protected readonly tableRows = computed(() => (this.view() === 'years' ? this.yearRows() : this.rows()));
+
+  /** Sums of the rows shown. */
   protected readonly sum = computed(() => {
-    const rows = this.rows();
+    const rows = this.tableRows();
     if (rows.length < 2) return null;
     const t = sumTotals(rows.map((r) => r.t));
     return { t, b: breakdown(t) };
   });
+
+  protected setView(view: ReportView): void {
+    this.view.set(view);
+    this.query.set('');
+    this.updateUrl();
+  }
+
+  protected setYear(year: number | null): void {
+    this.year.set(year);
+    this.updateUrl();
+  }
+
+  /** From the years down to the months of one of them. */
+  protected openYear(year: string): void {
+    this.year.set(Number(year));
+    this.setView('months');
+  }
+
+  protected open(row: PeriodRow): void {
+    if (this.view() === 'years') this.openYear(row.key);
+    else void this.select(row.key);
+  }
+
+  private updateUrl(): void {
+    void this.router.navigate([], {
+      queryParams: { pohled: this.view() === 'years' ? 'roky' : null, rok: this.view() === 'months' ? this.year() : null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
 
   private searchText(m: ReportMonth): string {
     const [y, mm] = m.month.split('-');
@@ -268,18 +340,19 @@ export class ReportsPage implements OnInit, OnDestroy {
     return s.key !== key ? 'none' : s.desc ? 'descending' : 'ascending';
   }
 
+  private readonly chartRows = computed(() => [...this.tableRows()].sort((a, b) => a.key.localeCompare(b.key)));
+
   protected readonly monthCategories = computed<BarCategory[]>(() =>
-    [...this.rows()].sort((a, b) => a.month.localeCompare(b.month)).map((r) => ({
-      key: r.month,
-      label: `${Number(r.month.slice(5))}/${r.month.slice(2, 4)}`,
-      title: r.label,
+    this.chartRows().map((r) => ({
+      key: r.key,
+      label: r.key.length === 4 ? r.key : `${Number(r.key.slice(5))}/${r.key.slice(2, 4)}`,
+      title: r.note ? `${r.label} (${r.note})` : r.label,
     })),
   );
 
-  protected readonly monthSeries = computed<BarSeries[]>(() => {
-    const rows = [...this.rows()].sort((a, b) => a.month.localeCompare(b.month));
-    return MONTH_SERIES.map((s) => ({ key: s.key, label: s.label, color: s.color, values: rows.map((r) => r.t[s.key]) }));
-  });
+  protected readonly monthSeries = computed<BarSeries[]>(() =>
+    MONTH_SERIES.map((s) => ({ key: s.key, label: s.label, color: s.color, values: this.chartRows().map((r) => r.t[s.key]) })),
+  );
 
   protected readonly monthLegend: LegendItem[] = MONTH_SERIES.map((s) => ({ key: s.key, label: s.label, color: s.color }));
   protected readonly formatKwh = (v: number) => kwh(v);
@@ -291,13 +364,13 @@ export class ReportsPage implements OnInit, OnDestroy {
     if (this.selected() === month) {
       this.selected.set(null);
       this.detail.set(null);
-      void this.router.navigate([], { queryParams: { mesic: null }, replaceUrl: true });
+      void this.router.navigate([], { queryParams: { mesic: null }, queryParamsHandling: 'merge', replaceUrl: true });
       return;
     }
     this.selected.set(month);
     this.confirming.set(false);
     this.dayQuery.set('');
-    void this.router.navigate([], { queryParams: { mesic: month }, replaceUrl: true });
+    void this.router.navigate([], { queryParams: { mesic: month }, queryParamsHandling: 'merge', replaceUrl: true });
     await this.loadDetail(month);
     if (scroll) document.getElementById('report-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -371,6 +444,16 @@ export class ReportsPage implements OnInit, OnDestroy {
     if (run.status === 'OK') return run.emailsSent > 0 ? `odesláno (${run.emailsSent})` : 'hotovo';
     return 'chyba';
   }
+}
+
+function sortRows(list: PeriodRow[], key: SortKey, desc: boolean): PeriodRow[] {
+  const value = (r: PeriodRow) => (key === 'month' ? r.key : r.t[key]);
+  return list.sort((a, b) => {
+    const va = value(a);
+    const vb = value(b);
+    const order = va < vb ? -1 : va > vb ? 1 : 0;
+    return desc ? -order : order;
+  });
 }
 
 /** The last finished month, YYYY-MM. */

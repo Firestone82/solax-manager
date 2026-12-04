@@ -34,14 +34,21 @@
   }
 
   <div class="filters">
-    <input type="search" class="search" placeholder="Hledat měsíc nebo rok – např. listopad, 2025, 3/2026" aria-label="Hledat v reportech"
-           [value]="query()" (input)="query.set($any($event.target).value)">
-    <div class="segmented" role="group" aria-label="Rok">
-      <button type="button" [class.on]="year() === null" [attr.aria-pressed]="year() === null" (click)="year.set(null)">Vše</button>
-      @for (y of years(); track y) {
-        <button type="button" [class.on]="year() === y" [attr.aria-pressed]="year() === y" (click)="year.set(y)">{{ y }}</button>
-      }
+    <div class="segmented" role="group" aria-label="Zobrazit">
+      <button type="button" [class.on]="view() === 'years'" [attr.aria-pressed]="view() === 'years'" (click)="setView('years')">Po letech</button>
+      <button type="button" [class.on]="view() === 'months'" [attr.aria-pressed]="view() === 'months'" (click)="setView('months')">Po měsících</button>
     </div>
+    <input type="search" class="search" aria-label="Hledat v reportech"
+           [placeholder]="view() === 'years' ? 'Hledat rok – např. 2025' : 'Hledat měsíc nebo rok – např. listopad, 2025, 3/2026'"
+           [value]="query()" (input)="query.set($any($event.target).value)">
+    @if (view() === 'months') {
+      <div class="segmented" role="group" aria-label="Rok">
+        <button type="button" [class.on]="year() === null" [attr.aria-pressed]="year() === null" (click)="setYear(null)">Vše</button>
+        @for (y of years(); track y) {
+          <button type="button" [class.on]="year() === y" [attr.aria-pressed]="year() === y" (click)="setYear(y)">{{ y }}</button>
+        }
+      </div>
+    }
   </div>
 
   @if (!data()) {
@@ -56,7 +63,7 @@
       <table class="months">
         <thead>
           <tr>
-            <th scope="col" [attr.aria-sort]="sortState('month')"><button type="button" (click)="setSort('month')">Měsíc</button></th>
+            <th scope="col" [attr.aria-sort]="sortState('month')"><button type="button" (click)="setSort('month')">{{ view() === 'years' ? 'Rok' : 'Měsíc' }}</button></th>
             <th scope="col" [attr.aria-sort]="sortState('yield')"><button type="button" (click)="setSort('yield')">Výroba</button></th>
             <th scope="col" [attr.aria-sort]="sortState('consumption')"><button type="button" (click)="setSort('consumption')">Spotřeba</button></th>
             <th scope="col" [attr.aria-sort]="sortState('import')"><button type="button" (click)="setSort('import')">Odběr</button></th>
@@ -69,9 +76,16 @@
           </tr>
         </thead>
         <tbody>
-          @for (r of rows(); track r.month) {
-            <tr [class.selected]="selected() === r.month" (click)="select(r.month)">
-              <th scope="row"><button type="button" class="month" [attr.aria-expanded]="selected() === r.month">{{ r.label }}</button></th>
+          @for (r of tableRows(); track r.key) {
+            <tr [class.selected]="view() === 'months' && selected() === r.key" (click)="open(r)">
+              <th scope="row">
+                @if (view() === 'years') {
+                  <button type="button" class="month" [title]="'Zobrazit měsíce roku ' + r.key">{{ r.label }}</button>
+                  @if (r.note) { <span class="period-note">{{ r.note }}</span> }
+                } @else {
+                  <button type="button" class="month" [attr.aria-expanded]="selected() === r.key">{{ r.label }}</button>
+                }
+              </th>
               <td>{{ fmt.kwh(r.t.yield) }}</td>
               <td>{{ fmt.kwh(r.t.consumption) }}</td>
               <td><app-split [title]="r.label + ' – odběr'" [parts]="r.b.import" [total]="r.t.import" [format]="fmt.kwh">{{ fmt.kwh(r.t.import) }}</app-split></td>
@@ -91,7 +105,7 @@
         @if (sum(); as s) {
           <tfoot>
             <tr>
-              <th scope="row">Celkem ({{ rows().length }})</th>
+              <th scope="row">Celkem ({{ view() === 'years' ? fmt.yearsCount(tableRows().length) : tableRows().length }})</th>
               <td>{{ fmt.kwh(s.t.yield) }}</td>
               <td>{{ fmt.kwh(s.t.consumption) }}</td>
               <td><app-split title="Celkem – odběr" [parts]="s.b.import" [total]="s.t.import" [format]="fmt.kwh">{{ fmt.kwh(s.t.import) }}</app-split></td>
@@ -102,7 +116,7 @@
               <td [class.ok]="s.t.balance >= 0" [class.bad]="s.t.balance < 0">
                 <app-split title="Celkem – bilance" [parts]="s.b.balance" [total]="s.t.balance" [format]="fmt.money">{{ fmt.money(s.t.balance) }}</app-split>
               </td>
-              <td></td>
+              <td>{{ fmt.percent(s.t.selfUse) }}</td>
             </tr>
           </tfoot>
         }
@@ -113,9 +127,9 @@
 
 @if (data()?.months?.length) {
   <section class="panel">
-    <h2>Energie po měsících</h2>
+    <h2>{{ view() === 'years' ? 'Energie po letech' : year() ? 'Energie po měsících roku ' + year() : 'Energie po měsících' }}</h2>
     <app-bar-chart [categories]="monthCategories()" [series]="monthSeries()" [hidden]="monthsHidden()" [format]="formatKwh"
-                   [tickFormat]="tickKwh" label="Energie po měsících" empty="Hledání nic nenašlo." />
+                   [tickFormat]="tickKwh" [label]="view() === 'years' ? 'Energie po letech' : 'Energie po měsících'" empty="Hledání nic nenašlo." />
     <app-legend [items]="monthLegend" [(hidden)]="monthsHidden" />
   </section>
 }

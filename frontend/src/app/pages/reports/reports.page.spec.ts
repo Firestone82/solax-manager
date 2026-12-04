@@ -5,7 +5,7 @@ import { ApiService } from '../../core/api.service';
 import { DashboardStore } from '../../core/dashboard.store';
 import { setZone } from '../../core/format';
 import { Reports, SummaryRow } from '../../core/models';
-import { breakdown, plain, ReportsPage, sumTotals, totals } from './reports.page';
+import { breakdown, monthsCount, yearsCount, plain, ReportsPage, sumTotals, totals } from './reports.page';
 
 function row(date: string, values: Partial<SummaryRow> = {}): SummaryRow {
   return {
@@ -39,6 +39,41 @@ describe('ReportsPage', () => {
     expect(t.cost).toBeCloseTo(2169.4);
     expect(t.balance).toBeCloseTo(1041.2 - 2169.4 + 917.6);
     expect(sumTotals([t, t]).balance).toBeCloseTo(2 * t.balance);
+  });
+
+  it('works the self-use rate of a sum out from the sums, not by adding rates', () => {
+    const a = totals(row('2026-06-01T00:00:00', { consumption: 100, selfConsummated: 80, selfUsePercentage: 80 }));
+    const b = totals(row('2026-11-01T00:00:00', { consumption: 300, selfConsummated: 60, selfUsePercentage: 20 }));
+    expect(sumTotals([a, b]).selfUse).toBeCloseTo(35);
+    expect(monthsCount(1)).toBe('1 měsíc');
+    expect(monthsCount(3)).toBe('3 měsíce');
+    expect(monthsCount(11)).toBe('11 měsíců');
+    expect(yearsCount(3)).toBe('3 roky');
+    expect(yearsCount(5)).toBe('5 let');
+  });
+
+  it('shows the years and opens the months of one', async () => {
+    const api = { reports: vi.fn().mockResolvedValue(REPORTS), report: vi.fn() };
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), { provide: ApiService, useValue: api }, { provide: DashboardStore, useValue: { controllable: computed(() => true) } }],
+    });
+    const fixture = TestBed.createComponent(ReportsPage);
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    const firstColumn = () => Array.from(el.querySelectorAll('table.months tbody th button.month')).map((b) => b.textContent!.trim());
+
+    Array.from(el.querySelectorAll<HTMLButtonElement>('.segmented button')).find((b) => b.textContent!.includes('Po letech'))!.click();
+    await fixture.whenStable();
+    expect(firstColumn()).toEqual(['2026', '2025']);
+    expect(el.querySelector('table.months tbody tr')!.textContent).toContain('2 měsíce');
+    // 330 + 1100 kWh in 2026
+    expect(el.querySelector('table.months tbody tr td')!.textContent).toMatch(/1\s430/);
+    expect(el.textContent).toContain('Celkem (2 roky)');
+
+    el.querySelector<HTMLButtonElement>('table.months tbody th button.month')!.click();
+    await fixture.whenStable();
+    expect(firstColumn()).toEqual(['listopad 2026', 'červen 2026']);
+    expect(el.querySelector('.segmented button.on')!.textContent).toContain('Po měsících');
   });
 
   it('splits a value between the metered grid and the second supply, negative parts included', () => {
