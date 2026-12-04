@@ -1,5 +1,6 @@
 import { Component, computed, input, signal } from '@angular/core';
 import { hostWidth } from '../../core/chart-width';
+import { ChartTip } from '../../core/chart-tip';
 import { origin, time } from '../../core/format';
 import { Plan } from '../../core/models';
 
@@ -29,6 +30,7 @@ interface Item {
  */
 @Component({
   selector: 'app-plan-chart',
+  imports: [ChartTip],
   template: `
     @if (geometry(); as g) {
       <svg class="chart-svg" [attr.viewBox]="'0 0 ' + g.width + ' ' + g.height" [attr.height]="g.height"
@@ -55,7 +57,7 @@ interface Item {
         }
       </svg>
       @if (tip(); as t) {
-        <div class="chart-tip" [style.left.px]="t.left" [style.top.px]="t.top" [style.--tip-accent]="t.color">
+        <div class="chart-tip" [appChartTip]="t.x" [style.--tip-accent]="t.color">
           <strong>{{ t.title }}</strong>
           @if (t.detail) { <p class="note">{{ t.detail }}</p> }
         </div>
@@ -82,7 +84,6 @@ interface Item {
     .lane-label { font-size: 11px; fill: var(--ink-soft); font-weight: 600; }
     .mark { stroke: var(--surface); stroke-width: 1.5; }
     .now { stroke: var(--danger); stroke-width: 1.5; stroke-dasharray: 3 3; }
-    .chart-tip { transform: translateX(-50%); }
     .upcoming { list-style: none; margin: 0.75rem 0 0; padding: 0; display: grid; gap: 0.1rem; }
     .upcoming li { display: grid; grid-template-columns: 3.2rem 7.5rem 1fr; gap: 0.6rem; padding: 0.45rem 0; border-top: 1px solid var(--line); font-size: var(--step--1); }
     .upcoming time { color: var(--muted); }
@@ -171,7 +172,7 @@ export class PlanChart {
       }
     }
     if (!best) return null;
-    return { left: Math.max(100, Math.min(g.width - 100, c.x)), top: Math.min(c.y + 16, g.height), title: best.title, detail: best.detail, color: best.failed ? 'var(--danger)' : best.color };
+    return { x: c.x, title: best.title, detail: best.detail, color: best.failed ? 'var(--danger)' : best.color };
   });
 
   protected readonly upcoming = computed(() => {

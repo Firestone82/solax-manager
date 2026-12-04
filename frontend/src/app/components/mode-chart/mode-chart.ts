@@ -1,5 +1,6 @@
 import { Component, computed, input, signal } from '@angular/core';
 import { hostWidth } from '../../core/chart-width';
+import { ChartTip } from '../../core/chart-tip';
 import { MODE_LABELS, origin, time } from '../../core/format';
 import { Timeline, WorkMode } from '../../core/models';
 
@@ -45,6 +46,7 @@ interface Lane {
  */
 @Component({
   selector: 'app-mode-chart',
+  imports: [ChartTip],
   template: `
     @if (geometry(); as g) {
       <svg class="chart-svg" [attr.viewBox]="'0 0 ' + g.width + ' ' + g.height" [attr.height]="g.height"
@@ -78,7 +80,7 @@ interface Lane {
       </svg>
 
       @if (tip(); as t) {
-        <div class="chart-tip" [style.left.px]="t.left" [style.top.px]="geometry()!.height + 4">
+        <div class="chart-tip" [appChartTip]="t.x">
           <strong>{{ t.time }}</strong>
           <dl>
             @for (r of t.rows; track r.label) {
@@ -98,7 +100,6 @@ interface Lane {
     .tick { stroke: var(--line-strong); }
     .now { stroke: var(--danger); stroke-width: 1.5; stroke-dasharray: 3 3; }
     .cursor { stroke: var(--ink-soft); stroke-dasharray: 2 2; }
-    .chart-tip { transform: translateX(-50%); min-width: 15rem; }
   `,
 })
 export class ModeChart {
@@ -194,7 +195,7 @@ export class ModeChart {
       const s = lane.segments.filter((seg) => at >= seg.from && at < seg.to).pop();
       return { label: lane.label, value: s ? `${s.text}${s.who ? ' – ' + s.who : ''}` : '–' };
     });
-    return { left: Math.max(120, Math.min(g.width - 130, cx)), time: time(new Date(at).toISOString()), rows };
+    return { x: cx, time: time(new Date(at).toISOString()), rows };
   });
 
   protected hover(event: PointerEvent): void {

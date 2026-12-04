@@ -1,5 +1,6 @@
 import { Component, computed, input, signal } from '@angular/core';
 import { hostWidth } from '../../core/chart-width';
+import { ChartTip } from '../../core/chart-tip';
 import { niceScale } from '../../core/nice-scale';
 
 export interface BarCategory {
@@ -24,6 +25,7 @@ export interface BarSeries {
  */
 @Component({
   selector: 'app-bar-chart',
+  imports: [ChartTip],
   template: `
     @if (geometry(); as g) {
       <svg class="chart-svg" [attr.viewBox]="'0 0 ' + g.width + ' ' + g.height" [attr.height]="g.height"
@@ -45,7 +47,7 @@ export interface BarSeries {
       </svg>
 
       @if (tip(); as t) {
-        <div class="chart-tip" [style.left.px]="t.left" [style.top.px]="8">
+        <div class="chart-tip" [appChartTip]="t.x">
           <strong>{{ t.title }}</strong>
           <dl>
             @for (r of t.rows; track r.label) {
@@ -63,7 +65,6 @@ export interface BarSeries {
     .grid-line { stroke: var(--line); }
     .axis { stroke: var(--line-strong); }
     .hover { fill: var(--ink); opacity: 0.06; pointer-events: none; }
-    .chart-tip { transform: translateX(-50%); min-width: 12rem; }
     .dot { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 2px; margin-right: 0.35rem; }
   `,
 })
@@ -137,7 +138,7 @@ export class BarChart {
     if (i == null || !g) return null;
     const cat = this.categories()[i];
     return {
-      left: Math.max(100, Math.min(g.width - 100, g.left + (i + 0.5) * g.groupW)),
+      x: g.left + (i + 0.5) * g.groupW,
       title: cat.title,
       rows: this.visible().map((s) => ({
         label: s.label,
