@@ -216,7 +216,7 @@ dashboard:
   currency: CZK
   # Installed PV peak, W - what the production gauge is drawn against.
   pv-peak: 7200
-  refresh-seconds: 30
+  refresh-seconds: 60
 
 # =============================================================================
 #  Automation modules. Each one can be switched off with `enabled`, or

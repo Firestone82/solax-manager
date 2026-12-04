@@ -1,4 +1,4 @@
-import { Component, computed, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { BarCategory, BarChart, BarSeries } from '../../components/bar-chart/bar-chart';
 import { DayPicker } from '../../components/day-picker/day-picker';
 import { Legend } from '../../components/legend/legend';
@@ -32,7 +32,7 @@ const MONEY: { key: keyof DailyStats; label: string; color: string }[] = [
   templateUrl: './stats.page.html',
   styleUrl: './stats.page.scss',
 })
-export class StatsPage implements OnInit {
+export class StatsPage implements OnInit, OnDestroy {
   private readonly api = inject(ApiService);
   protected readonly store = inject(DashboardStore);
 
@@ -54,9 +54,26 @@ export class StatsPage implements OnInit {
   protected readonly fmt = { kwh, money, percent, power, shortDay, time };
   protected readonly today = today;
 
+  private timer: ReturnType<typeof setInterval> | null = null;
+  /** The day that was "today" at the last refresh, to follow midnight. */
+  private lastToday = today();
+
   ngOnInit(): void {
     this.load();
     this.loadCurve();
+    // new samples come every minute, the day's totals with them
+    this.timer = setInterval(() => void this.refresh(), 60_000);
+  }
+
+  ngOnDestroy(): void {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  private async refresh(): Promise<void> {
+    const now = today();
+    if (now !== this.lastToday && this.curveDay() === this.lastToday) this.curveDay.set(now);
+    this.lastToday = now;
+    await Promise.all([this.load(), this.curveDay() === now ? this.loadCurve(true) : Promise.resolve()]);
   }
 
   protected async setRange(days: number): Promise<void> {
@@ -81,8 +98,9 @@ export class StatsPage implements OnInit {
     }
   }
 
-  private async loadCurve(): Promise<void> {
-    this.samplesLoading.set(true);
+  /** `quiet` keeps the chart on screen while it reloads, instead of the skeleton. */
+  private async loadCurve(quiet = false): Promise<void> {
+    if (!quiet) this.samplesLoading.set(true);
     try {
       this.samples.set(await this.api.samples(this.curveDay()));
     } catch (e) {
