@@ -100,10 +100,12 @@ class MonthlyReportIT extends IntegrationTestBase {
                 .andExpect(jsonPath("$.runs[0].status").value("OK"))
                 .andExpect(jsonPath("$.runs[0].emailsSent").value(2))
                 .andExpect(jsonPath("$.months[0].month").value(MONTH.toString()))
+                .andExpect(jsonPath("$.months[0].surcharge").isNumber())
                 .andExpect(jsonPath("$.months[0].excel").value(true));
         mvc.perform(get("/api/reports/" + MONTH))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.daily.length()").value(2))
+                .andExpect(jsonPath("$.surcharge").isNumber())
                 .andExpect(jsonPath("$.bestExportDays[0].rank").value(1));
         mvc.perform(get("/api/reports/" + MONTH + "/excel")).andExpect(status().isOk());
 

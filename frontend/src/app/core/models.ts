@@ -384,6 +384,8 @@ export interface ReportRun {
 export interface ReportMonth {
   month: string;
   total: SummaryRow;
+  /** The part of the second supply's cost charged for taking more than was sent. */
+  surcharge: number;
   excel: boolean;
 }
 
@@ -409,6 +411,7 @@ export interface BestExportDay {
 export interface ReportDetail {
   month: string;
   total: SummaryRow;
+  surcharge: number;
   daily: SummaryRow[];
   bestExportDays: BestExportDay[];
 }

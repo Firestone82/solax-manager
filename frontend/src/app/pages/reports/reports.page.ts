@@ -2,46 +2,117 @@ import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular
 import { ActivatedRoute, Router } from '@angular/router';
 import { BarCategory, BarChart, BarSeries } from '../../components/bar-chart/bar-chart';
 import { Legend } from '../../components/legend/legend';
+import { Split, SplitPart } from '../../components/split/split';
 import { ApiService } from '../../core/api.service';
 import { DashboardStore } from '../../core/dashboard.store';
 import { dayLabel, kwh, money, monthLabel, num1, percent, shortDay, stamp } from '../../core/format';
 import { hiddenSeries, LegendItem } from '../../core/legend';
 import { ReportDetail, ReportMonth, ReportRun, Reports, ReportStep, SummaryRow } from '../../core/models';
 
-/** A row of the report as the page shows it: the sums the files leave to the reader. */
+/** A row of the report as the page shows it: the sums the files leave to the reader, per supply too. */
 export interface Totals {
   yield: number;
   consumption: number;
+  selfConsumed: number;
   importGrid: number;
   importSelf: number;
   import: number;
   exportGrid: number;
   exportSelf: number;
   export: number;
+  costGrid: number;
+  costSelf: number;
+  /** The part of costSelf charged for taking more from the second supply than was sent to it. */
+  surcharge: number;
   cost: number;
+  revenueGrid: number;
+  revenueSelf: number;
   revenue: number;
   savings: number;
+  balanceGrid: number;
+  balanceSelf: number;
   balance: number;
   selfUse: number;
 }
 
-export function totals(r: SummaryRow): Totals {
-  const cost = r.importCostGrid + r.importCostSelf;
-  const revenue = r.exportRevenueGrid + r.exportRevenueSelf;
+export function totals(r: SummaryRow, surcharge = 0): Totals {
+  const costGrid = r.importCostGrid;
+  const costSelf = r.importCostSelf;
+  const revenueGrid = r.exportRevenueGrid;
+  const revenueSelf = r.exportRevenueSelf;
   return {
     yield: r.yield,
     consumption: r.consumption,
+    selfConsumed: r.selfConsummated,
     importGrid: r.importGrid,
     importSelf: r.importSelf,
     import: r.importGrid + r.importSelf,
     exportGrid: r.exportGrid,
     exportSelf: r.exportSelf,
     export: r.exportGrid + r.exportSelf,
-    cost,
-    revenue,
+    costGrid,
+    costSelf,
+    surcharge,
+    cost: costGrid + costSelf,
+    revenueGrid,
+    revenueSelf,
+    revenue: revenueGrid + revenueSelf,
     savings: r.savings,
-    balance: revenue - cost + r.savings,
+    balanceGrid: revenueGrid - costGrid,
+    balanceSelf: revenueSelf - costSelf,
+    balance: revenueGrid + revenueSelf - costGrid - costSelf + r.savings,
     selfUse: r.selfUsePercentage,
+  };
+}
+
+/** Adds the rows up (the self-use rate is left out - a sum of rates means nothing). */
+export function sumTotals(rows: Totals[]): Totals {
+  const sum = {} as Record<keyof Totals, number>;
+  for (const key of Object.keys(rows[0] ?? {}) as (keyof Totals)[]) {
+    sum[key] = key === 'selfUse' ? NaN : rows.reduce((s, r) => s + r[key], 0);
+  }
+  return sum;
+}
+
+/** What each value that two supplies add up to is made of. */
+export interface Breakdown {
+  import: SplitPart[];
+  export: SplitPart[];
+  cost: SplitPart[];
+  revenue: SplitPart[];
+  balance: SplitPart[];
+}
+
+export function breakdown(t: Totals): Breakdown {
+  const perKwh = (money_: number, energy: number) => (energy > 0.0005 ? `${kwh(energy)} po ${money(money_ / energy)}/kWh` : undefined);
+  return {
+    import: [
+      { label: 'měřená síť', value: t.importGrid },
+      { label: 'druhá přípojka', value: t.importSelf },
+    ],
+    export: [
+      { label: 'měřená síť', value: t.exportGrid },
+      { label: 'druhá přípojka', value: t.exportSelf },
+    ],
+    cost: [
+      { label: 'měřená síť', value: t.costGrid, note: perKwh(t.costGrid, t.importGrid) },
+      {
+        label: 'druhá přípojka',
+        value: t.costSelf,
+        note: t.surcharge > 0
+          ? `${kwh(t.importSelf)} za denní a noční cenu, z toho ${money(t.surcharge)} příplatek za odběr nad dodávku`
+          : t.importSelf > 0.0005 ? `${kwh(t.importSelf)} za denní a noční cenu` : undefined,
+      },
+    ],
+    revenue: [
+      { label: 'měřená síť', value: t.revenueGrid, note: t.exportGrid > 0.0005 ? `${perKwh(t.revenueGrid, t.exportGrid)} – spotová cena po odečtení poplatku` : undefined },
+      { label: 'druhá přípojka', value: t.revenueSelf, note: t.revenueSelf ? 'za dodávku nad to, co se z ní odebralo' : undefined },
+    ],
+    balance: [
+      { label: 'měřená síť', value: t.balanceGrid, note: `výnos ${money(t.revenueGrid)} − náklady ${money(t.costGrid)}` },
+      { label: 'druhá přípojka', value: t.balanceSelf, note: `výnos ${money(t.revenueSelf)} − náklady ${money(t.costSelf)}` },
+      { label: 'úspora vlastní výrobou', value: t.savings, note: `${kwh(t.selfConsumed)} spotřebovaných z vlastní výroby místo nákupu ze sítě` },
+    ],
   };
 }
 
@@ -80,7 +151,7 @@ const MONTH_SERIES = [
  */
 @Component({
   selector: 'app-reports-page',
-  imports: [BarChart, Legend],
+  imports: [BarChart, Legend, Split],
   templateUrl: './reports.page.html',
   styleUrl: './reports.page.scss',
 })
@@ -161,7 +232,10 @@ export class ReportsPage implements OnInit, OnDestroy {
     const list = (this.data()?.months ?? [])
       .filter((m) => year == null || m.month.startsWith(String(year)))
       .filter((m) => !q || this.searchText(m).includes(q))
-      .map((m) => ({ month: m.month, excel: m.excel, label: monthLabel(m.month), t: totals(m.total) }));
+      .map((m) => {
+        const t = totals(m.total, m.surcharge);
+        return { month: m.month, excel: m.excel, label: monthLabel(m.month), t, b: breakdown(t) };
+      });
     const value = (r: (typeof list)[number]) => (key === 'month' ? r.month : r.t[key]);
     return list.sort((a, b) => {
       const va = value(a);
@@ -175,11 +249,8 @@ export class ReportsPage implements OnInit, OnDestroy {
   protected readonly sum = computed(() => {
     const rows = this.rows();
     if (rows.length < 2) return null;
-    const add = (k: keyof Totals) => rows.reduce((s, r) => s + r.t[k], 0);
-    return {
-      yield: add('yield'), consumption: add('consumption'), import: add('import'), export: add('export'),
-      cost: add('cost'), revenue: add('revenue'), savings: add('savings'), balance: add('balance'),
-    };
+    const t = sumTotals(rows.map((r) => r.t));
+    return { t, b: breakdown(t) };
   });
 
   private searchText(m: ReportMonth): string {
@@ -245,13 +316,18 @@ export class ReportsPage implements OnInit, OnDestroy {
 
   protected readonly detailTotals = computed(() => {
     const d = this.detail();
-    return d ? totals(d.total) : null;
+    if (!d) return null;
+    const t = totals(d.total, d.surcharge);
+    return { ...t, b: breakdown(t) };
   });
 
   protected readonly days = computed(() => {
     const q = plain(this.dayQuery().trim());
     return (this.detail()?.daily ?? [])
-      .map((d) => ({ day: d.date.slice(0, 10), t: totals(d), price: d.exportGrid > 0 ? d.exportRevenueGrid / d.exportGrid : null }))
+      .map((d) => {
+        const t = totals(d);
+        return { day: d.date.slice(0, 10), t, b: breakdown(t) };
+      })
       .filter((d) => !q || plain(`${dayLabel(d.day)} ${shortDay(d.day)} ${d.day}`).includes(q));
   });
 
@@ -260,7 +336,7 @@ export class ReportsPage implements OnInit, OnDestroy {
   );
 
   protected readonly daySeries = computed<BarSeries[]>(() => {
-    const days = (this.detail()?.daily ?? []).map(totals);
+    const days = (this.detail()?.daily ?? []).map((d) => totals(d));
     return MONTH_SERIES.map((s) => ({ key: s.key, label: s.label, color: s.color, values: days.map((t) => t[s.key]) }));
   });
 

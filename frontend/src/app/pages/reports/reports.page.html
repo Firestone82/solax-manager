@@ -74,12 +74,14 @@
               <th scope="row"><button type="button" class="month" [attr.aria-expanded]="selected() === r.month">{{ r.label }}</button></th>
               <td>{{ fmt.kwh(r.t.yield) }}</td>
               <td>{{ fmt.kwh(r.t.consumption) }}</td>
-              <td>{{ fmt.kwh(r.t.import) }}</td>
-              <td>{{ fmt.kwh(r.t.export) }}</td>
-              <td>{{ fmt.money(r.t.cost) }}</td>
-              <td>{{ fmt.money(r.t.revenue) }}</td>
+              <td><app-split [title]="r.label + ' – odběr'" [parts]="r.b.import" [total]="r.t.import" [format]="fmt.kwh">{{ fmt.kwh(r.t.import) }}</app-split></td>
+              <td><app-split [title]="r.label + ' – dodávka'" [parts]="r.b.export" [total]="r.t.export" [format]="fmt.kwh">{{ fmt.kwh(r.t.export) }}</app-split></td>
+              <td><app-split [title]="r.label + ' – náklady'" [parts]="r.b.cost" [total]="r.t.cost" [format]="fmt.money">{{ fmt.money(r.t.cost) }}</app-split></td>
+              <td><app-split [title]="r.label + ' – výnos'" [parts]="r.b.revenue" [total]="r.t.revenue" [format]="fmt.money">{{ fmt.money(r.t.revenue) }}</app-split></td>
               <td>{{ fmt.money(r.t.savings) }}</td>
-              <td [class.ok]="r.t.balance >= 0" [class.bad]="r.t.balance < 0">{{ fmt.money(r.t.balance) }}</td>
+              <td [class.ok]="r.t.balance >= 0" [class.bad]="r.t.balance < 0">
+                <app-split [title]="r.label + ' – bilance'" [parts]="r.b.balance" [total]="r.t.balance" [format]="fmt.money">{{ fmt.money(r.t.balance) }}</app-split>
+              </td>
               <td>{{ fmt.percent(r.t.selfUse) }}</td>
             </tr>
           } @empty {
@@ -90,14 +92,16 @@
           <tfoot>
             <tr>
               <th scope="row">Celkem ({{ rows().length }})</th>
-              <td>{{ fmt.kwh(s.yield) }}</td>
-              <td>{{ fmt.kwh(s.consumption) }}</td>
-              <td>{{ fmt.kwh(s.import) }}</td>
-              <td>{{ fmt.kwh(s.export) }}</td>
-              <td>{{ fmt.money(s.cost) }}</td>
-              <td>{{ fmt.money(s.revenue) }}</td>
-              <td>{{ fmt.money(s.savings) }}</td>
-              <td [class.ok]="s.balance >= 0" [class.bad]="s.balance < 0">{{ fmt.money(s.balance) }}</td>
+              <td>{{ fmt.kwh(s.t.yield) }}</td>
+              <td>{{ fmt.kwh(s.t.consumption) }}</td>
+              <td><app-split title="Celkem – odběr" [parts]="s.b.import" [total]="s.t.import" [format]="fmt.kwh">{{ fmt.kwh(s.t.import) }}</app-split></td>
+              <td><app-split title="Celkem – dodávka" [parts]="s.b.export" [total]="s.t.export" [format]="fmt.kwh">{{ fmt.kwh(s.t.export) }}</app-split></td>
+              <td><app-split title="Celkem – náklady" [parts]="s.b.cost" [total]="s.t.cost" [format]="fmt.money">{{ fmt.money(s.t.cost) }}</app-split></td>
+              <td><app-split title="Celkem – výnos" [parts]="s.b.revenue" [total]="s.t.revenue" [format]="fmt.money">{{ fmt.money(s.t.revenue) }}</app-split></td>
+              <td>{{ fmt.money(s.t.savings) }}</td>
+              <td [class.ok]="s.t.balance >= 0" [class.bad]="s.t.balance < 0">
+                <app-split title="Celkem – bilance" [parts]="s.b.balance" [total]="s.t.balance" [format]="fmt.money">{{ fmt.money(s.t.balance) }}</app-split>
+              </td>
               <td></td>
             </tr>
           </tfoot>
@@ -149,17 +153,25 @@
         <div class="tile"><span class="t-label">Výroba</span><span class="t-value sun">{{ fmt.kwh(t.yield) }}</span></div>
         <div class="tile"><span class="t-label">Spotřeba</span><span class="t-value">{{ fmt.kwh(t.consumption) }}</span>
           <span class="t-note">vlastní spotřeba {{ fmt.percent(t.selfUse) }}</span></div>
-        <div class="tile"><span class="t-label">Odběr</span><span class="t-value bad">{{ fmt.kwh(t.import) }}</span>
+        <div class="tile"><span class="t-label">Odběr</span>
+          <span class="t-value bad"><app-split title="Odběr" [parts]="t.b.import" [total]="t.import" [format]="fmt.kwh">{{ fmt.kwh(t.import) }}</app-split></span>
           <span class="t-note">síť {{ fmt.kwh(t.importGrid) }} · druhá přípojka {{ fmt.kwh(t.importSelf) }}</span></div>
-        <div class="tile"><span class="t-label">Dodávka</span><span class="t-value grid">{{ fmt.kwh(t.export) }}</span>
+        <div class="tile"><span class="t-label">Dodávka</span>
+          <span class="t-value grid"><app-split title="Dodávka" [parts]="t.b.export" [total]="t.export" [format]="fmt.kwh">{{ fmt.kwh(t.export) }}</app-split></span>
           <span class="t-note">síť {{ fmt.kwh(t.exportGrid) }} · druhá přípojka {{ fmt.kwh(t.exportSelf) }}</span></div>
-        <div class="tile"><span class="t-label">Náklady</span><span class="t-value bad">{{ fmt.money(t.cost) }}</span></div>
-        <div class="tile"><span class="t-label">Výnos</span><span class="t-value ok">{{ fmt.money(t.revenue) }}</span></div>
+        <div class="tile"><span class="t-label">Náklady</span>
+          <span class="t-value bad"><app-split title="Náklady" [parts]="t.b.cost" [total]="t.cost" [format]="fmt.money">{{ fmt.money(t.cost) }}</app-split></span>
+          <span class="t-note">síť {{ fmt.money(t.costGrid) }} · druhá přípojka {{ fmt.money(t.costSelf) }}</span></div>
+        <div class="tile"><span class="t-label">Výnos</span>
+          <span class="t-value ok"><app-split title="Výnos" [parts]="t.b.revenue" [total]="t.revenue" [format]="fmt.money">{{ fmt.money(t.revenue) }}</app-split></span>
+          <span class="t-note">síť {{ fmt.money(t.revenueGrid) }} · druhá přípojka {{ fmt.money(t.revenueSelf) }}</span></div>
         <div class="tile"><span class="t-label">Úspora</span><span class="t-value ok">{{ fmt.money(t.savings) }}</span>
           <span class="t-note">vlastní výroba místo nákupu</span></div>
         <div class="tile"><span class="t-label">Bilance</span>
-          <span class="t-value" [class.ok]="t.balance >= 0" [class.bad]="t.balance < 0">{{ fmt.money(t.balance) }}</span>
-          <span class="t-note">výnos − náklady + úspora</span></div>
+          <span class="t-value" [class.ok]="t.balance >= 0" [class.bad]="t.balance < 0">
+            <app-split title="Bilance" [parts]="t.b.balance" [total]="t.balance" [format]="fmt.money">{{ fmt.money(t.balance) }}</app-split>
+          </span>
+          <span class="t-note">síť {{ fmt.money(t.balanceGrid) }} · druhá přípojka {{ fmt.money(t.balanceSelf) }} · úspora {{ fmt.money(t.savings) }}</span></div>
       </div>
 
       @if (detail()!.daily.length) {
@@ -198,7 +210,7 @@
               <table class="compact">
                 <thead>
                   <tr><th scope="col">Den</th><th scope="col">Výroba</th><th scope="col">Spotřeba</th><th scope="col">Odběr</th>
-                    <th scope="col">Dodávka</th><th scope="col">Výnos</th><th scope="col">Bilance</th></tr>
+                    <th scope="col">Dodávka</th><th scope="col">Náklady</th><th scope="col">Výnos</th><th scope="col">Bilance</th></tr>
                 </thead>
                 <tbody>
                   @for (d of days(); track d.day) {
@@ -206,13 +218,16 @@
                       <th scope="row">{{ fmt.dayLabel(d.day) }}</th>
                       <td>{{ fmt.kwh(d.t.yield) }}</td>
                       <td>{{ fmt.kwh(d.t.consumption) }}</td>
-                      <td>{{ fmt.kwh(d.t.import) }}</td>
-                      <td>{{ fmt.kwh(d.t.export) }}</td>
-                      <td>{{ fmt.money(d.t.revenue) }}</td>
-                      <td [class.ok]="d.t.balance >= 0" [class.bad]="d.t.balance < 0">{{ fmt.money(d.t.balance) }}</td>
+                      <td><app-split [title]="fmt.dayLabel(d.day) + ' – odběr'" [parts]="d.b.import" [total]="d.t.import" [format]="fmt.kwh">{{ fmt.kwh(d.t.import) }}</app-split></td>
+                      <td><app-split [title]="fmt.dayLabel(d.day) + ' – dodávka'" [parts]="d.b.export" [total]="d.t.export" [format]="fmt.kwh">{{ fmt.kwh(d.t.export) }}</app-split></td>
+                      <td><app-split [title]="fmt.dayLabel(d.day) + ' – náklady'" [parts]="d.b.cost" [total]="d.t.cost" [format]="fmt.money">{{ fmt.money(d.t.cost) }}</app-split></td>
+                      <td><app-split [title]="fmt.dayLabel(d.day) + ' – výnos'" [parts]="d.b.revenue" [total]="d.t.revenue" [format]="fmt.money">{{ fmt.money(d.t.revenue) }}</app-split></td>
+                      <td [class.ok]="d.t.balance >= 0" [class.bad]="d.t.balance < 0">
+                        <app-split [title]="fmt.dayLabel(d.day) + ' – bilance'" [parts]="d.b.balance" [total]="d.t.balance" [format]="fmt.money">{{ fmt.money(d.t.balance) }}</app-split>
+                      </td>
                     </tr>
                   } @empty {
-                    <tr><td colspan="7" class="muted">Žádný den neodpovídá hledání.</td></tr>
+                    <tr><td colspan="8" class="muted">Žádný den neodpovídá hledání.</td></tr>
                   }
                 </tbody>
               </table>

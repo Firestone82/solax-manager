@@ -6,6 +6,7 @@ import me.firestone82.solaxmanager.report.ReportProperties;
 import me.firestone82.solaxmanager.report.ReportRun;
 import me.firestone82.solaxmanager.report.ReportScheduler;
 import me.firestone82.solaxmanager.report.model.MonthDetail;
+import me.firestone82.solaxmanager.report.model.MonthSummary;
 import me.firestone82.solaxmanager.report.model.SummaryRow;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
@@ -54,7 +55,14 @@ public class ReportController {
                              ReportRun running, List<MonthDto> months, List<ReportRun> runs) {
     }
 
-    public record MonthDto(YearMonth month, SummaryRow total, boolean excel) {
+    /**
+     * @param surcharge the part of the second supply's cost charged for taking more than was
+     *                  sent (a month's total holds it, its days do not)
+     */
+    public record MonthDto(YearMonth month, SummaryRow total, double surcharge, boolean excel) {
+    }
+
+    public record DetailDto(YearMonth month, SummaryRow total, double surcharge, List<SummaryRow> daily, List<MonthDetail.BestDay> bestExportDays) {
     }
 
     public record RunRequest(Boolean email) {
@@ -63,7 +71,7 @@ public class ReportController {
     @GetMapping
     public ReportsDto list() {
         List<MonthDto> months = reports.months().reversed().stream()
-                .flatMap(m -> reports.total(m).map(total -> new MonthDto(m, total, reports.excel(m).isPresent())).stream())
+                .flatMap(m -> reports.total(m).map(total -> new MonthDto(m, total, surcharge(total), reports.excel(m).isPresent())).stream())
                 .toList();
         return new ReportsDto(
                 properties.enabled(),
@@ -77,8 +85,13 @@ public class ReportController {
     }
 
     @GetMapping("/{month}")
-    public MonthDetail detail(@PathVariable YearMonth month) {
-        return reports.detail(month).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Za " + month + " report není"));
+    public DetailDto detail(@PathVariable YearMonth month) {
+        MonthDetail detail = reports.detail(month).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Za " + month + " report není"));
+        return new DetailDto(detail.month(), detail.total(), surcharge(detail.total()), detail.daily(), detail.bestExportDays());
+    }
+
+    private double surcharge(SummaryRow total) {
+        return MonthSummary.overflowSurcharge(total, properties.tariff().second());
     }
 
     @GetMapping("/{month}/excel")
