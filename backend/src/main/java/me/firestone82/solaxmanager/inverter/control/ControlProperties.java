@@ -29,6 +29,8 @@ import java.util.Optional;
  *                             default, the X3 G4 firmware does not reliably report modes 5-7 in
  *                             its ModbusPowerControl register
  * @param maxWindow            longest window sent in one command (the cloud takes 16 bit seconds)
+ * @param deliveryTimeout      how long the battery may take to start charging or discharging
+ *                             after a cloud session was sent before it is sent again
  */
 @ConfigurationProperties("solax.control")
 public record ControlProperties(
@@ -43,8 +45,15 @@ public record ControlProperties(
         Duration sessionGuardInterval,
         Map<WorkMode, RemoteModeStrategy> remoteModes,
         boolean verifyModeWindows,
-        Duration maxWindow
+        Duration maxWindow,
+        Duration deliveryTimeout
 ) {
+
+    public ControlProperties {
+        if (deliveryTimeout == null) {
+            deliveryTimeout = Duration.ofMinutes(3);
+        }
+    }
 
     /** How a work mode is reached for a time window. */
     public enum RemoteModeStrategy {
