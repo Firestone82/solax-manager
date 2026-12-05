@@ -1,4 +1,5 @@
-import { Component, computed, input, signal } from '@angular/core';
+import { Component, computed, inject, input, signal } from '@angular/core';
+import { CHART_FRAME } from '../../core/chart-frame';
 import { hostWidth } from '../../core/chart-width';
 import { ChartTip } from '../../core/chart-tip';
 import { num2, time } from '../../core/format';
@@ -95,6 +96,11 @@ export class WeatherChart {
   readonly hidden = input<ReadonlySet<string>>(new Set());
 
   protected readonly width = hostWidth();
+  private readonly frame = inject(CHART_FRAME, { optional: true });
+  /** Taller while the panel is opened over the whole page. */
+  private frameHeight(base: number): number {
+    return this.frame ? this.frame.height(base) : base;
+  }
   protected readonly cursor = signal<number | null>(null);
 
   private readonly hours = computed<WeatherHour[]>(() =>
@@ -111,7 +117,7 @@ export class WeatherChart {
 
     const width = this.width();
     const compact = width < 560;
-    const height = compact ? 214 : 266;
+    const height = this.frameHeight(compact ? 214 : 266);
     const left = compact ? 28 : 36;
     const right = compact ? 8 : 14;
     const top = 18;

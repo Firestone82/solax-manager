@@ -1,6 +1,8 @@
 import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { BarCategory, BarChart, BarSeries } from '../../components/bar-chart/bar-chart';
+import { ChartExpand } from '../../components/chart-expand/chart-expand';
+import { ChartFrame } from '../../core/chart-frame';
 import { Legend } from '../../components/legend/legend';
 import { Split, SplitPart } from '../../components/split/split';
 import { ApiService } from '../../core/api.service';
@@ -175,7 +177,7 @@ const MONTH_SERIES = [
  */
 @Component({
   selector: 'app-reports-page',
-  imports: [BarChart, Legend, Split],
+  imports: [BarChart, ChartExpand, ChartFrame, Legend, Split],
   templateUrl: './reports.page.html',
   styleUrl: './reports.page.scss',
 })

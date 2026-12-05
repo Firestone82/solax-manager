@@ -137,8 +137,11 @@
 </section>
 
 @if (data()?.months?.length) {
-  <section class="panel">
-    <h2>{{ view() === 'years' ? 'Energie po letech' : year() ? 'Energie po měsících roku ' + year() : 'Energie po měsících' }}</h2>
+  <section class="panel" appChartFrame>
+    <header class="card-head">
+      <h2>{{ view() === 'years' ? 'Energie po letech' : year() ? 'Energie po měsících roku ' + year() : 'Energie po měsících' }}</h2>
+      <app-chart-expand />
+    </header>
     <app-bar-chart [categories]="monthCategories()" [series]="monthSeries()" [hidden]="monthsHidden()" [format]="formatKwh"
                    [tickFormat]="tickKwh" [label]="view() === 'years' ? 'Energie po letech' : 'Energie po měsících'" empty="Hledání nic nenašlo." />
     <app-legend [items]="monthLegend" [(hidden)]="monthsHidden" />
