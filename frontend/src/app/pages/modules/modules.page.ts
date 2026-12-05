@@ -27,10 +27,8 @@ import { ControlInfo, Fact, InfoTable, ModuleInfo } from '../../core/models';
     @if (control(); as c) {
       <article class="panel module system">
         <header class="head">
-          <div>
-            <h2>Řízení střídače</h2>
-            <p class="description">Jak se příkazy dostanou do střídače a jaké pojistky platí.</p>
-          </div>
+          <h2>Řízení střídače</h2>
+          <p class="description">Jak se příkazy dostanou do střídače a jaké pojistky platí.</p>
         </header>
         <ng-container *ngTemplateOutlet="body; context: { facts: c.facts, tables: c.tables }" />
       </article>
@@ -48,15 +46,13 @@ import { ControlInfo, Fact, InfoTable, ModuleInfo } from '../../core/models';
       @for (m of modules(); track m.id) {
         <article class="panel module" [class]="'panel module ' + m.id" [class.off]="!m.enabled">
           <header class="head">
-            <div>
-              <h2>{{ m.name }}</h2>
-              <p class="description">{{ m.description }}</p>
-            </div>
+            <h2>{{ m.name }}</h2>
             <label class="switch">
               <input type="checkbox" role="switch" [checked]="m.enabled" [disabled]="!allowed() || busy() === m.id"
                      (change)="toggle(m, $any($event.target).checked)">
               <span class="pill" [class.ok]="m.enabled">{{ m.enabled ? 'Zapnuto' : 'Vypnuto' }}</span>
             </label>
+            <p class="description">{{ m.description }}</p>
           </header>
 
           <ng-container *ngTemplateOutlet="body; context: { facts: m.facts, tables: m.tables }" />
@@ -130,7 +126,9 @@ import { ControlInfo, Fact, InfoTable, ModuleInfo } from '../../core/models';
     .module.export { border-top-color: var(--danger); }
     .module.system { border-top-color: var(--accent); }
     .module.off { opacity: 0.65; }
-    .head { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; }
+    /* name on the left, switch on the right, the description below across the whole card */
+    .head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 1rem; }
+    .head .description { grid-column: 1 / -1; }
     h2 { font-size: var(--step-1); }
     .description { margin-top: 0.25rem; color: var(--ink-soft); font-size: var(--step--1); }
     .switch { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; cursor: pointer; flex-shrink: 0; }
