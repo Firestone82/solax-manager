@@ -1,5 +1,6 @@
 package me.firestone82.solaxmanager.inverter.control;
 
+import me.firestone82.solaxmanager.operation.Progress;
 import me.firestone82.solaxmanager.inverter.cloud.CloudReading;
 import me.firestone82.solaxmanager.inverter.cloud.SolaxCloud;
 import me.firestone82.solaxmanager.inverter.modbus.SolaxModbus;
@@ -196,6 +197,7 @@ public class InverterService {
 
         controlLock.lock();
         try {
+            Progress.step("Čtu aktuální režim ze střídače");
             WorkMode current = currentWorkMode().orElse(null);
 
             if (current == target) {
@@ -264,8 +266,10 @@ public class InverterService {
                         continue;
                     }
 
+                    Progress.step("Odesílám příkaz přes SolaX Cloud");
                     if (!viaCloud.get()) {
                         log.info("Control | cloud refused {}", what);
+                        Progress.stepFailed("cloud odmítl");
                         trail.append("cloud odmítl; ");
                         continue;
                     }
@@ -274,9 +278,12 @@ public class InverterService {
                         return ControlResult.applied(Transport.CLOUD, false, trail + "odesláno přes cloud");
                     }
 
+                    Progress.step("Čekám, až střídač příkaz převezme (ověřuji přes Modbus)");
                     if (awaitValue(readBack, arrived)) {
                         return ControlResult.applied(Transport.CLOUD, true, trail + "potvrzeno přes cloud");
                     }
+
+                    Progress.stepFailed("nedoručeno do " + properties.verifyTimeout().toSeconds() + " s");
 
                     log.warn("Control | {} accepted by the cloud but not applied within {}", what, properties.verifyTimeout());
                     trail.append("cloud nedoručil do ").append(properties.verifyTimeout().toSeconds()).append(" s; ");
@@ -287,9 +294,11 @@ public class InverterService {
                         continue;
                     }
 
+                    Progress.step("Zapisuji přímo do střídače přes Modbus");
                     if (viaModbus.get()) {
                         return ControlResult.applied(Transport.MODBUS, true, trail + "zapsáno přes Modbus");
                     }
+                    Progress.stepFailed("zápis selhal");
 
                     trail.append("zápis přes Modbus selhal; ");
                 }

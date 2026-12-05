@@ -1,5 +1,7 @@
 package me.firestone82.solaxmanager.api;
 
+import me.firestone82.solaxmanager.operation.Operation;
+import me.firestone82.solaxmanager.operation.Operations;
 import me.firestone82.solaxmanager.activity.ActionLog;
 import me.firestone82.solaxmanager.activity.ActionType;
 import me.firestone82.solaxmanager.automation.core.AutomationModule;
@@ -57,6 +59,7 @@ public class ControlController {
     private final ActionLog actions;
     private final ExecutorService controlExecutor;
     private final ModeService modes;
+    private final Operations operations;
     private final WriteBudget budget;
     private final ControlProperties controlProperties;
     private final ModbusProperties modbusProperties;
@@ -70,8 +73,9 @@ public class ControlController {
                              ActionLog actions, ExecutorService controlExecutor,
                              ModbusProperties modbusProperties,
                              SolaxCloudProperties cloudProperties, ModeService modes, WriteBudget budget,
-                             ControlProperties controlProperties, Clock clock,
+                             ControlProperties controlProperties, Clock clock, Operations operations,
                              @Value("${automation.charging.max-power}") int maxChargePower) {
+        this.operations = operations;
         this.dashboard = dashboard;
         this.inverter = inverter;
         this.remote = remote;
@@ -90,7 +94,8 @@ public class ControlController {
         this.maxChargePower = maxChargePower;
     }
 
-    public record Accepted(boolean accepted, String message) {
+    /** @param operationId what to follow at {@code /api/operations/{id}} while it runs */
+    public record Accepted(boolean accepted, String message, String operationId) {
     }
 
     private void requireControl() {
@@ -112,16 +117,17 @@ public class ControlController {
             throw new IllegalArgumentException("Režim musí být SELF_USE, FEED_IN_PRIORITY nebo BACKUP");
         }
 
-        controlExecutor.submit(() -> {
+        String title = "Trvalý režim → " + Labels.mode(request.mode());
+        Operation operation = operations.submit(controlExecutor, title, "Zjišťuji, co na střídači běží", op -> {
             // A running mode window would keep overriding the new mode until it ends.
             ControlResult window = modes.endWindow(Origin.MANUAL, "ručně nastaven trvalý režim");
             ControlResult result = inverter.setWorkMode(request.mode(), Origin.MANUAL);
             String detail = result.message() + (window.changed() ? "; běžící okno režimu ukončeno" : "");
-            actions.record(Origin.MANUAL, ActionType.MODE_CHANGE, "Trvalý režim → " + Labels.mode(request.mode()),
-                    detail, result.ok(), result.changed() || window.changed());
+            actions.record(Origin.MANUAL, ActionType.MODE_CHANGE, title, detail, result.ok(), result.changed() || window.changed());
+            return new Operations.Outcome(result.ok(), detail);
         });
 
-        return new Accepted(true, "Nastavuji trvalý režim " + Labels.mode(request.mode()));
+        return new Accepted(true, "Nastavuji trvalý režim " + Labels.mode(request.mode()), operation.id());
     }
 
     /**
@@ -147,13 +153,14 @@ public class ControlController {
         Instant until = request.durationMinutes() == null ? null : clock.instant().plus(Duration.ofMinutes(request.durationMinutes()));
         String forHow = request.durationMinutes() == null ? "do půlnoci" : "na " + request.durationMinutes() + " min";
 
-        controlExecutor.submit(() -> {
+        String title = request.mode().label() + " " + forHow;
+        Operation operation = operations.submit(controlExecutor, title, "Zjišťuji, co na střídači běží", op -> {
             ControlResult result = modes.apply(request.mode(), until, Origin.MANUAL, true);
-            actions.record(Origin.MANUAL, ActionType.MODE_CHANGE, request.mode().label() + " " + forHow,
-                    result.message(), result.ok(), result.changed());
+            actions.record(Origin.MANUAL, ActionType.MODE_CHANGE, title, result.message(), result.ok(), result.changed());
+            return new Operations.Outcome(result.ok(), result.message());
         });
 
-        return new Accepted(true, request.mode().label() + " " + forHow + " dálkovým řízením");
+        return new Accepted(true, title + " dálkovým řízením", operation.id());
     }
 
     /**
@@ -189,13 +196,14 @@ public class ControlController {
             throw new IllegalArgumentException("Zadej dobu (1–720 min) nebo cílové nabití");
         }
 
-        controlExecutor.submit(() -> {
+        Operation operation = operations.submit(controlExecutor, "Nabíjení ze sítě " + description, "Zjišťuji, co na střídači běží", op -> {
             RemoteControlService.StartResult started = remote.start(remoteRequest, Origin.MANUAL);
             actions.record(Origin.MANUAL, ActionType.CHARGE, "Nabíjení ze sítě " + description,
                     started.result().message(), started.result().ok(), true);
+            return new Operations.Outcome(started.result().ok(), started.result().message());
         });
 
-        return new Accepted(true, "Spouštím nabíjení " + description);
+        return new Accepted(true, "Spouštím nabíjení " + description, operation.id());
     }
 
     @PostMapping("/control/remote-control/exit")
@@ -203,27 +211,35 @@ public class ControlController {
     public Accepted exitRemoteControl() {
         requireControl();
 
-        controlExecutor.submit(() -> {
+        Operation operation = operations.submit(controlExecutor, "Ukončení dálkového řízení", "Zjišťuji, co na střídači běží", op -> {
             boolean sellingRunning = selling.current().map(p -> p.state() == SellingPlan.State.RUNNING).orElse(false);
             if (sellingRunning) {
                 // Through the selling module, so the plan and the history stay in step.
                 selling.cancel(Origin.MANUAL);
-                return;
+                return remoteOutcome("prodej ukončen");
             }
             boolean chargingRunning = charging.current()
                     .map(p -> p.state() == me.firestone82.solaxmanager.automation.charging.ChargingPlan.State.RUNNING)
                     .orElse(false);
             if (chargingRunning) {
                 charging.cancel(Origin.MANUAL);
-                return;
+                return remoteOutcome("nákup ukončen");
             }
 
             ControlResult result = remote.exit(Origin.MANUAL, "ukončeno ručně");
             actions.record(Origin.MANUAL, ActionType.REMOTE_CONTROL, "Ukončení dálkového řízení",
                     result.message(), result.ok(), result.changed());
+            return new Operations.Outcome(result.ok(), result.message());
         });
 
-        return new Accepted(true, "Ukončuji dálkové řízení");
+        return new Accepted(true, "Ukončuji dálkové řízení", operation.id());
+    }
+
+    /** After a cancel that ended a session: did it really end? */
+    private Operations.Outcome remoteOutcome(String done) {
+        return remote.active().isPresent()
+                ? new Operations.Outcome(false, "dálkové řízení se nepodařilo ukončit - podrobnosti v aktivitě")
+                : new Operations.Outcome(true, done);
     }
 
     // ------------------------------------------------------------------ selling
@@ -272,9 +288,18 @@ public class ControlController {
     }
 
     @DeleteMapping("/selling/arm")
-    public Optional<SellingPlan> cancel() {
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public Accepted cancel() {
         requireControl();
-        return selling.cancel(Origin.MANUAL);
+        Operation operation = operations.submit(controlExecutor, "Zrušení prodeje", "Ruším plán prodeje", op -> {
+            boolean running = selling.current().map(p -> p.state() == SellingPlan.State.RUNNING).orElse(false);
+            Optional<SellingPlan> cancelled = selling.cancel(Origin.MANUAL);
+            if (cancelled.isEmpty()) {
+                return new Operations.Outcome(true, "žádný prodej nebyl naplánovaný");
+            }
+            return running ? remoteOutcome("prodej zrušen a ukončen") : new Operations.Outcome(true, "plán prodeje zrušen");
+        });
+        return new Accepted(true, "Ruším prodej", operation.id());
     }
 
     @PostMapping("/selling/replan")
