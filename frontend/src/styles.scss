@@ -378,6 +378,32 @@ select {
   cursor: not-allowed;
 }
 
+/* A button whose action is running: disabled, with a spinner in front of its label. */
+.btn.loading {
+  cursor: progress;
+}
+
+.btn.loading:disabled {
+  opacity: 0.75;
+}
+
+.btn.loading::before {
+  content: '';
+  flex-shrink: 0;
+  width: 0.95em;
+  height: 0.95em;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: btn-spin 0.8s linear infinite;
+}
+
+@keyframes btn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .btn.primary {
   background: var(--accent);
   border-color: var(--accent);

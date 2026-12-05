@@ -1,12 +1,13 @@
 import { Component, computed, inject, OnDestroy, OnInit } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { ProgressDialog } from './components/progress-dialog/progress-dialog';
 import { DashboardStore } from './core/dashboard.store';
 import { clock } from './core/format';
 import { ThemeService } from './core/theme';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [ProgressDialog, RouterOutlet, RouterLink, RouterLinkActive],
   styleUrl: './app.scss',
   template: `
     <header class="bar">
@@ -60,6 +61,7 @@ import { ThemeService } from './core/theme';
       }
       <router-outlet />
     </main>
+    <app-progress-dialog />
   `,
 })
 export class App implements OnInit, OnDestroy {

@@ -10,6 +10,7 @@ import {
   ChargingSuggestion,
   ControlInfo,
   ModuleInfo,
+  Operation,
   ReportDetail,
   ReportRun,
   Reports,
@@ -76,8 +77,8 @@ export class ApiService {
     return this.post('/api/charging/arm', body);
   }
 
-  cancelCharging(): Promise<ChargingPlan | null> {
-    return firstValueFrom(this.http.delete<ChargingPlan | null>('/api/charging/arm')).catch(rethrow);
+  cancelCharging(): Promise<Accepted> {
+    return firstValueFrom(this.http.delete<Accepted>('/api/charging/arm')).catch(rethrow);
   }
 
   suggestCharging(targetSoc: number, power: number): Promise<ChargingSuggestion | null> {
@@ -127,8 +128,12 @@ export class ApiService {
     return this.post('/api/selling/arm', body);
   }
 
-  cancelSelling(): Promise<SellingPlan | null> {
-    return firstValueFrom(this.http.delete<SellingPlan | null>('/api/selling/arm')).catch(rethrow);
+  cancelSelling(): Promise<Accepted> {
+    return firstValueFrom(this.http.delete<Accepted>('/api/selling/arm')).catch(rethrow);
+  }
+
+  operation(id: string): Promise<Operation> {
+    return this.get(`/api/operations/${id}`);
   }
 
   replanSelling(): Promise<SellingPlan> {

@@ -2,8 +2,9 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../core/api.service';
 import { DashboardStore } from '../../core/dashboard.store';
+import { OperationService } from '../../core/operations';
 import { dayOf, MODE_LABELS, origin, shortDay, time } from '../../core/format';
-import { WorkMode } from '../../core/models';
+import { Accepted, WorkMode } from '../../core/models';
 
 /**
  * Work mode by hand, in two groups because they behave differently: the persistent mode stays
@@ -35,7 +36,7 @@ import { WorkMode } from '../../core/models';
               {{ labels[mode] }}
             </button>
           } @else {
-            <button type="button" class="btn mode" [class]="'btn mode ' + mode" aria-pressed="false"
+            <button type="button" class="btn mode" [class]="'btn mode ' + mode" aria-pressed="false" [class.loading]="pending() === 'p-' + mode"
                     [disabled]="!store.controllable() || busy()" (click)="setPersistent(mode)">{{ labels[mode] }}</button>
           }
         }
@@ -63,11 +64,13 @@ import { WorkMode } from '../../core/models';
         </label>
         @for (mode of modes; track mode) {
           <button type="button" class="btn mode" [class]="'btn mode ' + mode" [class.current]="windowMode() === mode"
+                  [class.loading]="pending() === 'w-' + mode"
                   [disabled]="!store.controllable() || busy()" (click)="modeWindow(mode)">{{ labels[mode] }}</button>
         }
       </div>
       <div class="buttons end">
-        <button type="button" class="btn danger" [disabled]="!store.controllable() || !remoteActive() || busy()" (click)="exit()">
+        <button type="button" class="btn danger" [class.loading]="pending() === 'exit'"
+                [disabled]="!store.controllable() || !remoteActive() || busy()" (click)="exit()">
           Ukončit dálkové řízení
         </button>
       </div>
@@ -141,7 +144,10 @@ export class QuickActions {
 
   protected duration = 60;
 
-  protected readonly busy = signal(false);
+  private readonly ops = inject(OperationService);
+  /** Which button's action runs now. */
+  protected readonly pending = signal<string | null>(null);
+  protected readonly busy = computed(() => this.pending() !== null || this.ops.running());
   protected readonly message = signal<{ text: string; error: boolean } | null>(null);
 
   protected readonly persistent = computed(() => this.store.overview()?.mode.persistent ?? null);
@@ -169,27 +175,28 @@ export class QuickActions {
   });
 
   protected setPersistent(mode: WorkMode): Promise<void> {
-    return this.act(() => this.api.setWorkMode(mode).then((r) => r.message));
+    return this.act('p-' + mode, `Trvalý režim → ${this.labels[mode]}`, () => this.api.setWorkMode(mode));
   }
 
   protected modeWindow(mode: WorkMode): Promise<void> {
-    return this.act(() => this.api.modeWindow(mode, this.duration > 0 ? this.duration : null).then((r) => r.message));
+    return this.act('w-' + mode, `${this.labels[mode]} na dobu`, () => this.api.modeWindow(mode, this.duration > 0 ? this.duration : null));
   }
 
   protected exit(): Promise<void> {
-    return this.act(() => this.api.exitRemoteControl().then((r) => r.message));
+    return this.act('exit', 'Ukončení dálkového řízení', () => this.api.exitRemoteControl());
   }
 
-  private async act(action: () => Promise<string>): Promise<void> {
-    this.busy.set(true);
+  /** Runs the action with the progress dialog; the button spins until it ends. */
+  private async act(key: string, title: string, start: () => Promise<Accepted>): Promise<void> {
+    this.pending.set(key);
+    this.message.set(null);
     try {
-      this.message.set({ text: await action(), error: false });
-      setTimeout(() => this.store.refresh(), 2500);
-      setTimeout(() => this.store.refresh(), 12_000);
+      const done = await this.ops.run(title, start);
+      if (done) this.message.set({ text: done.message ?? title, error: done.state !== 'DONE' });
     } catch (e) {
       this.message.set({ text: (e as Error).message, error: true });
     } finally {
-      this.busy.set(false);
+      this.pending.set(null);
     }
   }
 }

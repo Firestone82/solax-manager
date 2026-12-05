@@ -60,7 +60,7 @@ import { zonedToIso } from '../../core/zoned';
 
         @if (kind() === 'buy') {
           <div class="suggest">
-            <button type="button" class="btn small" [disabled]="busy()" (click)="suggest()">Najít nejlevnější okno</button>
+            <button type="button" class="btn small" [class.loading]="busy() === 'suggest'" [disabled]="!!busy()" (click)="suggest()">Najít nejlevnější okno</button>
             @if (suggestion(); as s) {
               <span>{{ s }}</span>
             }
@@ -74,7 +74,7 @@ import { zonedToIso } from '../../core/zoned';
 
         <footer>
           <button type="button" class="btn" (click)="close()">Zrušit</button>
-          <button type="submit" class="btn primary" [disabled]="busy()">{{ replacing() ? 'Přeplánovat' : 'Naplánovat' }}</button>
+          <button type="submit" class="btn primary" [class.loading]="busy() === 'submit'" [disabled]="!!busy()">{{ replacing() ? 'Přeplánovat' : 'Naplánovat' }}</button>
         </footer>
       </form>
     </dialog>
@@ -109,7 +109,8 @@ export class ArmDialog {
 
   protected readonly mode = signal<'window' | 'now'>('window');
   protected readonly replacing = signal(false);
-  protected readonly busy = signal(false);
+  /** The action running now: finding a window or saving the plan. */
+  protected readonly busy = signal<'suggest' | 'submit' | null>(null);
   protected readonly message = signal<{ text: string; error: boolean } | null>(null);
   protected readonly suggestion = signal<string | null>(null);
 
@@ -169,7 +170,7 @@ export class ArmDialog {
   /** Fills in the cheapest window still ahead that charges the battery to the target. */
   protected async suggest(): Promise<void> {
     const target = this.targetSoc ?? 90;
-    this.busy.set(true);
+    this.busy.set('suggest');
     try {
       const s = await this.api.suggestCharging(target, this.power);
       if (!s) {
@@ -184,12 +185,12 @@ export class ArmDialog {
     } catch (e) {
       this.message.set({ text: (e as Error).message, error: true });
     } finally {
-      this.busy.set(false);
+      this.busy.set(null);
     }
   }
 
   protected async submit(): Promise<void> {
-    this.busy.set(true);
+    this.busy.set('submit');
     try {
       const now = this.mode() === 'now';
       const times = now ? { startNow: true, durationMinutes: this.minutes } : { start: toIso(this.from), end: toIso(this.to) };
@@ -202,7 +203,7 @@ export class ArmDialog {
     } catch (e) {
       this.message.set({ text: (e as Error).message, error: true });
     } finally {
-      this.busy.set(false);
+      this.busy.set(null);
     }
   }
 }
