@@ -119,7 +119,6 @@ import { ControlInfo, Fact, InfoTable, ModuleInfo } from '../../core/models';
   styles: `
     :host { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
     h1 { font-size: var(--step-2); margin-bottom: 0.3rem; }
-    .intro p { max-width: 70ch; }
     .error { color: var(--danger); font-weight: 600; }
     .grid { columns: 2 32rem; column-gap: var(--gap); }
     .grid > .module { break-inside: avoid; margin-bottom: var(--gap); }
@@ -133,7 +132,7 @@ import { ControlInfo, Fact, InfoTable, ModuleInfo } from '../../core/models';
     .module.off { opacity: 0.65; }
     .head { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; }
     h2 { font-size: var(--step-1); }
-    .description { margin-top: 0.25rem; color: var(--ink-soft); font-size: var(--step--1); max-width: 60ch; }
+    .description { margin-top: 0.25rem; color: var(--ink-soft); font-size: var(--step--1); }
     .switch { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; cursor: pointer; flex-shrink: 0; }
     .switch input { width: 2.4rem; height: 1.3rem; accent-color: var(--success); cursor: pointer; }
     .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 0.5rem; }
@@ -148,7 +147,7 @@ import { ControlInfo, Fact, InfoTable, ModuleInfo } from '../../core/models';
     tbody tr:last-child td { border-bottom: 0; }
     tr.past td { color: var(--faint); }
     .nowrap { white-space: nowrap; }
-    .note { margin-top: 0.35rem; font-size: var(--step--1); color: var(--muted); max-width: 75ch; }
+    .note { margin-top: 0.35rem; font-size: var(--step--1); color: var(--muted); }
   `,
 })
 export class ModulesPage implements OnInit {

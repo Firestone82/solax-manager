@@ -59,7 +59,7 @@ import { origin, time } from '../../core/format';
     .who.export { color: var(--danger); }
     .who.manual { color: var(--accent); }
     .who.charging { color: var(--charge); }
-    .detail { color: var(--ink-soft); font-size: var(--step--1); max-width: 70ch; overflow-wrap: anywhere; }
+    .detail { color: var(--ink-soft); font-size: var(--step--1); overflow-wrap: anywhere; }
     li.quiet .title { font-weight: 400; color: var(--ink-soft); }
     li.failed { background: var(--alert-wash); border-radius: var(--radius-control); padding-inline: 0.5rem; }
     li.failed .title { color: var(--alert); }
