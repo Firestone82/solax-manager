@@ -147,8 +147,8 @@ public class ExportLimitModule extends AbstractModule {
                 ? Optional.of(PlannedAction.range(ID,
                 TimeOfDay.of(midday.from()).on(day, clock.getZone()).toInstant(),
                 TimeOfDay.of(midday.to()).on(day, clock.getZone()).toInstant(),
-                "Polední přiškrcení – snížený limit dodávky",
-                "když je předpověď slunečná (kvalita ≤ " + Numbers.fmt1(midday.maxQuality()) + "), otevřená dodávka se sníží z "
+"Polední přiškrcení – snížený limit dodávky",
+                "jen na druhé přípojce: když je předpověď slunečná (kvalita ≤ " + Numbers.fmt1(midday.maxQuality()) + "), otevřená dodávka se sníží z "
                         + properties.power().maximum() + " na " + properties.power().midday()
                         + " W, aby víc poledního přebytku šlo do baterie"))
                 : Optional.empty();
@@ -167,7 +167,7 @@ public class ExportLimitModule extends AbstractModule {
                 new Fact("Kontrola", "každou čtvrthodinu " + properties.activeFrom() + "–" + properties.activeTo()),
                 new Fact("Otevřená dodávka", power.maximum() + " W"),
                 new Fact("Uzavřená dodávka", power.minimum() + " W"),
-                new Fact("Polední limit", midday.enabled() ? power.midday() + " W, " + midday.from() + "–" + midday.to() : "vypnutý"),
+                new Fact("Polední limit", midday.enabled() ? power.midday() + " W, " + midday.from() + "–" + midday.to() + ", jen druhá přípojka" : "vypnutý"),
                 new Fact("Výkup do druhé přípojky", Numbers.fmt(prices.secondSupplyPrice()) + " Kč/kWh"));
     }
 
@@ -182,7 +182,7 @@ public class ExportLimitModule extends AbstractModule {
                 List.of("Uzavřeno, cena od " + Numbers.fmt(p.openAt()) + " Kč/kWh " + p.openConfirmSlots() + "× po sobě", power.maximum() + " W"),
                 List.of("Cena mezi " + Numbers.fmt(p.closeBelow()) + " a " + Numbers.fmt(p.openAt()) + " Kč/kWh", "beze změny (hystereze)"),
                 List.of("Druhá přípojka", power.maximum() + " W"),
-                List.of("Poledne " + midday.from() + "–" + midday.to() + ", kvalita ≤ " + Numbers.fmt(midday.maxQuality()),
+                List.of("Druhá přípojka v poledne " + midday.from() + "–" + midday.to() + ", kvalita ≤ " + Numbers.fmt(midday.maxQuality()),
                         midday.enabled() ? power.midday() + " W" : "vypnuto")),
                 "Mimo aktivní hodiny se limitem nehýbe. Zapisuje se jen při skutečné změně."));
     }

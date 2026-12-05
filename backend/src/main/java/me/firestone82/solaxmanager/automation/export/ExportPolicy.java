@@ -20,8 +20,9 @@ import java.util.function.Supplier;
  * <b>Second supply (LOW):</b> export there is paid a fixed price, so the spot price does not
  * matter and the limit stays open.
  * <p>
- * <b>Midday reduction:</b> on a really sunny midday an open limit is lowered to
- * {@code power.midday}, so more of the peak goes into the battery.
+ * <b>Midday reduction:</b> on the second supply, on a really sunny midday, the open limit is
+ * lowered to {@code power.midday}, so more of the peak goes into the battery. On the metered
+ * grid the export is paid the spot price and is never reduced.
  */
 public final class ExportPolicy {
 
@@ -100,6 +101,7 @@ public final class ExportPolicy {
 
         ExportProperties.Midday midday = properties.midday();
         if (midday.enabled()
+                && !in.supply().isMetered()
                 && in.now().compareTo(TimeOfDay.of(midday.from())) >= 0
                 && in.now().compareTo(TimeOfDay.of(midday.to())) < 0) {
             Double quality = in.middayQuality().get();

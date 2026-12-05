@@ -26,7 +26,7 @@ are shown.
 - **Battery guard** - SELF_USE when the battery is behind the season's schedule,
   FEED_IN_PRIORITY when ahead and sun is coming.
 - **Export limit** - closes export below 0.5 Kč/kWh, reopens at ≥ 0.8 Kč/kWh (hysteresis);
-  ignores the price on the second supply; throttles on sunny middays.
+  ignores the price on the second supply, where it also throttles on sunny middays.
 - **Weather work mode** - picks the mode for the coming production window, BACKUP before a
   thunderstorm.
 - **Selling** - sells the battery in the most expensive evening window down to the reserve.
