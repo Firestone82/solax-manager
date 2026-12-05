@@ -216,7 +216,8 @@ public class DashboardController {
         }
         LocalDate today = LocalDate.now(clock);
 
-        InverterSnapshot snapshot = inverter.snapshot();
+        // the last reading at once - a fresh one takes seconds and is read in the background
+        InverterSnapshot snapshot = inverter.latest();
         Optional<PriceSlot> current = prices.at(now);
         Optional<PriceSlot> next = current.flatMap(slot -> prices.at(slot.end()));
 
@@ -437,8 +438,8 @@ public class DashboardController {
             }
         }
 
-        WorkMode live = d.equals(LocalDate.now(clock)) ? inverter.snapshot().workMode() : null;
-        boolean mismatch = live != null && mode != null && live != mode && !Boolean.TRUE.equals(inverter.snapshot().remoteControl());
+        WorkMode live = d.equals(LocalDate.now(clock)) ? inverter.latest().workMode() : null;
+        boolean mismatch = live != null && mode != null && live != mode && !Boolean.TRUE.equals(inverter.latest().remoteControl());
 
         List<RemoteSession> overlapping = sessions.overlapping(start, end);
         List<ModeSegment> windows = overlapping.stream()

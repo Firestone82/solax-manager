@@ -57,7 +57,7 @@ public class ModeService {
     /** The same, from the cached snapshot - for the dashboard, which polls. */
     public Effective effectiveCached() {
         Optional<RemoteSession> session = remote.active();
-        WorkMode persistent = inverter.snapshot().workMode();
+        WorkMode persistent = inverter.latest().workMode();
         RemoteSession window = session.filter(RemoteSession::isModeWindow).orElse(null);
         RemoteSession energy = session.filter(s -> s.kind().isEnergy()).orElse(null);
         return new Effective(window != null ? window.mode() : persistent, persistent, window, energy);

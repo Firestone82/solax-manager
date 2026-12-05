@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -24,7 +25,9 @@ import java.util.function.Supplier;
  * <p>
  * <b>Reading</b> merges both transports: the cloud first, then Modbus on top, so the
  * authoritative values (battery, work mode, export limit) always come from Modbus when it
- * answers. The result is cached for {@code snapshot-cache}.
+ * answers. The result is cached for {@code snapshot-cache}. A full reading takes several
+ * seconds (one Modbus request a second), so the dashboard gets the last reading at once from
+ * {@link #latest()} while a fresh one is read in the background.
  * <p>
  * <b>Writing</b> walks the configured transport chain (cloud first by default). A command the
  * cloud accepted is verified by reading the value back over Modbus - reads cost no flash
@@ -51,6 +54,7 @@ public class InverterService {
 
     private volatile InverterSnapshot cached;
     private volatile Instant cachedAt = Instant.EPOCH;
+    private final AtomicBoolean refreshing = new AtomicBoolean();
 
     public InverterService(SolaxModbus modbus, SolaxCloud cloud, ControlProperties properties,
                            ModeChangeRepository modeChanges, Clock clock) {
@@ -70,6 +74,32 @@ public class InverterService {
             }
             return refreshLocked();
         }
+    }
+
+    /**
+     * The last reading without waiting: when it is older than {@code snapshot-cache} a new one
+     * is read in the background and the next call gets it. Only the very first call, before
+     * anything was read, waits for the inverter.
+     */
+    public InverterSnapshot latest() {
+        InverterSnapshot last = cached;
+        if (last == null) {
+            return snapshot();
+        }
+
+        if (!clock.instant().isBefore(cachedAt.plus(properties.snapshotCache())) && refreshing.compareAndSet(false, true)) {
+            Thread.ofVirtual().name("snapshot-refresh").start(() -> {
+                try {
+                    refresh();
+                } catch (RuntimeException e) {
+                    log.warn("Inverter | background reading failed: {}", e.getMessage());
+                } finally {
+                    refreshing.set(false);
+                }
+            });
+        }
+
+        return last;
     }
 
     public InverterSnapshot refresh() {
