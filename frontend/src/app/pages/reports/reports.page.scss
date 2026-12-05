@@ -127,6 +127,20 @@ code {
   font: inherit;
 }
 
+.older {
+  min-height: var(--switch-height);
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunk);
+  color: var(--ink);
+  font: inherit;
+}
+
+.older.on {
+  border-color: var(--accent);
+}
+
 .empty {
   color: var(--ink-soft);
 }

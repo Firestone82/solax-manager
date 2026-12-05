@@ -43,11 +43,20 @@
            [value]="query()" (input)="query.set($any($event.target).value)">
     @if (view() === 'months') {
       <div class="segmented" role="group" aria-label="Rok">
-        <button type="button" [class.on]="year() === null" [attr.aria-pressed]="year() === null" (click)="setYear(null)">Vše</button>
-        @for (y of years(); track y) {
+        @for (y of recentYears; track y) {
           <button type="button" [class.on]="year() === y" [attr.aria-pressed]="year() === y" (click)="setYear(y)">{{ y }}</button>
         }
+        <button type="button" [class.on]="year() === null" [attr.aria-pressed]="year() === null" (click)="setYear(null)">Vše</button>
       </div>
+      @if (olderYears().length) {
+        <select class="older" aria-label="Starší rok" [class.on]="year() !== null && year()! < currentYear - 3"
+                (change)="setYear(+$any($event.target).value)">
+          <option value="" disabled [selected]="year() === null || year()! >= currentYear - 3">Starší…</option>
+          @for (y of olderYears(); track y) {
+            <option [value]="y" [selected]="year() === y">{{ y }}</option>
+          }
+        </select>
+      }
     }
   </div>
 
@@ -99,7 +108,9 @@
               <td>{{ fmt.percent(r.t.selfUse) }}</td>
             </tr>
           } @empty {
-            <tr><td colspan="10" class="muted nothing">Hledání „{{ query() }}“ nic nenašlo.</td></tr>
+            <tr><td colspan="10" class="muted nothing">
+              @if (query()) { Hledání „{{ query() }}“ nic nenašlo. } @else { Za rok {{ year() }} zatím žádný report není. }
+            </td></tr>
           }
         </tbody>
         @if (sum(); as s) {

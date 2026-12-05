@@ -190,7 +190,9 @@ export class ReportsPage implements OnInit, OnDestroy {
   protected readonly notice = signal<string | null>(null);
 
   protected readonly query = signal('');
-  protected readonly year = signal<number | null>(null);
+  protected readonly currentYear = new Date().getFullYear();
+  /** The year the months are shown for, {@code null} for all of them; the current one by default. */
+  protected readonly year = signal<number | null>(this.currentYear);
   /** The table by years, or by months (of the chosen year); a month opens its days. */
   protected readonly view = signal<ReportView>('months');
   protected readonly sort = signal<{ key: SortKey; desc: boolean }>({ key: 'month', desc: true });
@@ -218,8 +220,9 @@ export class ReportsPage implements OnInit, OnDestroy {
   ngOnInit(): void {
     const params = this.route.snapshot.queryParamMap;
     if (params.get('pohled') === 'roky') this.view.set('years');
-    const year = Number(params.get('rok'));
-    if (year) this.year.set(year);
+    const year = params.get('rok');
+    if (year === 'vse') this.year.set(null);
+    else if (Number(year)) this.year.set(Number(year));
     const month = params.get('mesic');
     if (month) void this.select(month, false);
     void this.load();
@@ -251,8 +254,14 @@ export class ReportsPage implements OnInit, OnDestroy {
 
   // ------------------------------------------------------------ the list of months
 
-  protected readonly years = computed(() =>
-    [...new Set((this.data()?.months ?? []).map((m) => Number(m.month.slice(0, 4))))].sort((a, b) => b - a),
+  /** The current year and the three before it - always offered, with reports or without. */
+  protected readonly recentYears = [0, 1, 2, 3].map((back) => this.currentYear - back);
+
+  /** Years further back that have reports, offered in a select. */
+  protected readonly olderYears = computed(() =>
+    [...new Set((this.data()?.months ?? []).map((m) => Number(m.month.slice(0, 4))))]
+      .filter((y) => y < this.currentYear - 3)
+      .sort((a, b) => b - a),
   );
 
   protected readonly rows = computed(() => {
@@ -317,9 +326,14 @@ export class ReportsPage implements OnInit, OnDestroy {
     else void this.select(row.key);
   }
 
+  private yearParam(): string | null {
+    const year = this.year();
+    return year === null ? 'vse' : year === this.currentYear ? null : String(year);
+  }
+
   private updateUrl(): void {
     void this.router.navigate([], {
-      queryParams: { pohled: this.view() === 'years' ? 'roky' : null, rok: this.view() === 'months' ? this.year() : null },
+      queryParams: { pohled: this.view() === 'years' ? 'roky' : null, rok: this.view() === 'months' ? this.yearParam() : null },
       queryParamsHandling: 'merge',
       replaceUrl: true,
     });
