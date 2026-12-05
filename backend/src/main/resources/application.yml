@@ -440,3 +440,5 @@ logging:
   level:
     root: INFO
     me.firestone82.solaxmanager: INFO
+    # Selenium has no CDP bindings for every Chrome version; the report does not use CDP.
+    org.openqa.selenium.devtools.CdpVersionFinder: ERROR
