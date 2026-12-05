@@ -191,7 +191,6 @@ select {
   color: var(--muted);
   font-size: var(--step--1);
   margin-bottom: 0.75rem;
-  max-width: 75ch;
 }
 
 /* Segmented switch (Dnes / Zítra, Od teď / Celý den, ...) */
@@ -502,5 +501,42 @@ dialog[open]::backdrop {
   dialog[open],
   dialog[open]::backdrop {
     animation: none;
+  }
+}
+
+/* A chart panel opened over the page (ChartFrame): a large dialog on a computer, the whole
+   screen on a phone. */
+.chart-open {
+  position: fixed;
+  inset: 5vh 5vw;
+  z-index: 1000;
+  overflow: auto;
+  box-shadow: 0 0 0 100vmax rgb(15 23 42 / 0.55), var(--shadow);
+}
+
+.chart-open.chart-full {
+  inset: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0.75rem 1rem;
+}
+
+body.chart-frame-open {
+  overflow: hidden;
+}
+
+/* Header tools: a day picker and the full screen button side by side. */
+.head-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+/* A phone turned sideways, to see a chart better: the text a bit smaller. */
+@media (orientation: landscape) and (max-height: 500px) {
+  html {
+    font-size: 87.5%;
   }
 }

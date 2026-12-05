@@ -94,7 +94,7 @@ import { WorkMode } from '../../core/models';
     }
     .card-head { margin-bottom: 0; }
     h3 { font-size: var(--step-0); }
-    .hint, .note { font-size: var(--step--1); color: var(--muted); max-width: 65ch; }
+    .hint, .note { font-size: var(--step--1); color: var(--muted); }
     .note { color: var(--ink-soft); }
     .duration { display: flex; flex-direction: row; align-items: center; gap: 0.4rem; font-size: var(--step--1); color: var(--ink-soft); margin-right: 0.3rem; }
     .duration select { min-height: 2.4rem; padding: 0.2rem 0.5rem; }

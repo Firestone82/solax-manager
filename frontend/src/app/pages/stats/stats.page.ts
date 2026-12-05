@@ -1,6 +1,8 @@
 import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { BarCategory, BarChart, BarSeries } from '../../components/bar-chart/bar-chart';
 import { DayPicker } from '../../components/day-picker/day-picker';
+import { ChartExpand } from '../../components/chart-expand/chart-expand';
+import { ChartFrame } from '../../core/chart-frame';
 import { Legend } from '../../components/legend/legend';
 import { LineChart, LineSeries } from '../../components/line-chart/line-chart';
 import { ApiService } from '../../core/api.service';
@@ -29,7 +31,7 @@ const MONEY: { key: keyof DailyStats; label: string; color: string }[] = [
 /** Daily energies, money and battery over a period, and the course of any day. */
 @Component({
   selector: 'app-stats-page',
-  imports: [BarChart, LineChart, Legend, DayPicker],
+  imports: [BarChart, ChartExpand, ChartFrame, LineChart, Legend, DayPicker],
   templateUrl: './stats.page.html',
   styleUrl: './stats.page.scss',
 })

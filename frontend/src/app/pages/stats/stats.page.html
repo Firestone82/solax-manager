@@ -40,14 +40,17 @@
   }
 </section>
 
-<section class="panel">
-  <h2>Energie po dnech</h2>
+<section class="panel" appChartFrame>
+  <header class="card-head">
+    <h2>Energie po dnech</h2>
+    <app-chart-expand />
+  </header>
   <app-bar-chart [categories]="categories()" [series]="energySeries()" [hidden]="energyHidden()" [format]="formatKwh"
                  [tickFormat]="tickKwh" label="Energie po dnech" />
   <app-legend [items]="energyLegend" [(hidden)]="energyHidden" />
 </section>
 
-<section class="panel">
+<section class="panel" appChartFrame>
   <header class="head">
     <h2>{{ curveTitle() }}</h2>
     <div class="curve-controls">
@@ -59,6 +62,7 @@
       </div>
       <app-day-picker label="Den průběhu" [day]="curveDay()" [today]="today()" [min]="store.historyFrom()" [allowTomorrow]="false"
                     (dayChange)="setCurveDay($event)" />
+      <app-chart-expand />
     </div>
   </header>
   @if (samplesLoading()) {
@@ -72,15 +76,21 @@
 </section>
 
 <div class="charts">
-  <section class="panel">
-    <h2>Peníze po dnech</h2>
+  <section class="panel" appChartFrame>
+    <header class="card-head">
+      <h2>Peníze po dnech</h2>
+      <app-chart-expand />
+    </header>
     <app-bar-chart [categories]="categories()" [series]="moneySeries()" [hidden]="moneyHidden()" [format]="formatMoney"
                    [tickFormat]="tickMoney" label="Výnos a náklady po dnech" />
     <app-legend [items]="moneyLegend" [(hidden)]="moneyHidden" />
   </section>
 
-  <section class="panel">
-    <h2>Baterie po dnech</h2>
+  <section class="panel" appChartFrame>
+    <header class="card-head">
+      <h2>Baterie po dnech</h2>
+      <app-chart-expand />
+    </header>
     <app-bar-chart [categories]="categories()" [series]="batterySeries()" [hidden]="batteryHidden()" [format]="formatPercent"
                    [tickFormat]="formatPercent" label="Nejnižší a nejvyšší nabití baterie po dnech"  />
     <app-legend [items]="batteryLegend" [(hidden)]="batteryHidden" />

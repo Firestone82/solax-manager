@@ -291,6 +291,8 @@ public class MonthlyReportService {
         v.put("importCostSelf", t.importCostSelf());
         v.put("importCostSelfBase", t.importCostSelf() - surcharge);
         v.put("importSurchargeSelf", surcharge);
+        v.put("overflowKwh", Math.max(0, t.importSelf() - t.exportSelf()));
+        v.put("overflowPrice", properties.tariff().second().overflowPrice());
         v.put("exportRevenueGrid", t.exportRevenueGrid());
         v.put("exportRevenueSelf", t.exportRevenueSelf());
         v.put("totalImportCost", t.totalImportCost());

@@ -1,4 +1,5 @@
-import { Component, computed, input, signal } from '@angular/core';
+import { Component, computed, inject, input, signal } from '@angular/core';
+import { CHART_FRAME } from '../../core/chart-frame';
 import { hostWidth } from '../../core/chart-width';
 import { ChartTip } from '../../core/chart-tip';
 import { num2, price, time } from '../../core/format';
@@ -127,6 +128,11 @@ export class PriceChart {
   readonly hidden = input<ReadonlySet<string>>(new Set());
 
   protected readonly width = hostWidth();
+  private readonly frame = inject(CHART_FRAME, { optional: true });
+  /** Taller while the panel is opened over the whole page. */
+  private frameHeight(base: number): number {
+    return this.frame ? this.frame.height(base) : base;
+  }
   protected readonly cursor = signal<number | null>(null);
 
   protected readonly emptyMessage = computed(() =>
@@ -196,7 +202,7 @@ export class PriceChart {
 
     const width = this.width();
     const compact = width < 560;
-    const height = compact ? 214 : 266;
+    const height = this.frameHeight(compact ? 214 : 266);
     const left = compact ? 30 : 42;
     const right = compact ? 6 : 10;
     const top = 12;

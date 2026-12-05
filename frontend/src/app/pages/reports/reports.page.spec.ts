@@ -31,7 +31,13 @@ const REPORTS: Reports = {
 };
 
 describe('ReportsPage', () => {
-  beforeEach(() => setZone('Europe/Prague'));
+  beforeEach(() => {
+    setZone('Europe/Prague');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-05T10:00:00Z'));
+  });
+
+  afterEach(() => vi.useRealTimers());
 
   it('adds up what the files leave to the reader', () => {
     const t = totals(REPORTS.months[0].total, REPORTS.months[0].surcharge);
@@ -103,6 +109,13 @@ describe('ReportsPage', () => {
     const el = fixture.nativeElement as HTMLElement;
     const months = () => Array.from(el.querySelectorAll('table.months tbody th button.month')).map((b) => b.textContent!.trim());
 
+    // the current year first, all of them last
+    const yearButtons = Array.from(el.querySelectorAll('.segmented[aria-label="Rok"] button')).map((b) => b.textContent!.trim());
+    expect(yearButtons).toEqual(['2026', '2025', '2024', '2023', 'Vše']);
+    expect(months()).toEqual(['listopad 2026', 'červen 2026']);
+
+    Array.from(el.querySelectorAll<HTMLButtonElement>('.segmented button')).find((b) => b.textContent!.trim() === 'Vše')!.click();
+    await fixture.whenStable();
     expect(months()).toEqual(['listopad 2026', 'červen 2026', 'listopad 2025']);
     expect(el.textContent).toContain('Celkem (3)');
 

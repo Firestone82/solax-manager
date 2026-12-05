@@ -93,6 +93,11 @@
             padding: 0 0 12px 6px;
         }
 
+        .cell-full {
+            padding: 0;
+            vertical-align: top;
+        }
+
         /* The gap is only between rows, below the last one the section padding follows */
         .row-last .cell-left,
         .row-last .cell-right {
@@ -328,7 +333,7 @@
 
     <div class="section">
         <table class="layout columns" role="presentation" cellpadding="0" cellspacing="0">
-            <tr class="row-last">
+            <tr>
                 <td class="cell-left" width="50%" valign="top">
                     <div class="label" style="margin-bottom:6px;">Electricity</div>
                     <div class="table-wrap" role="region" aria-label="Import and export table" tabindex="0">
@@ -378,14 +383,9 @@
                                 <td class="mono">{{exportRevenueGrid}} CZK</td>
                             </tr>
                             <tr>
-                                <td>Self (without surcharge)</td>
-                                <td class="mono">{{importCostSelfBase}} CZK</td>
-                                <td class="mono">{{exportRevenueSelf}} CZK</td>
-                            </tr>
-                            <tr>
-                                <td>Self (with surcharge)</td>
+                                <td>Self</td>
                                 <td class="mono">{{importCostSelf}} CZK</td>
-                                <td class="mono"></td>
+                                <td class="mono">{{exportRevenueSelf}} CZK</td>
                             </tr>
                             <tr>
                                 <td></td>
@@ -395,6 +395,36 @@
                             </tbody>
                         </table>
                     </div>
+                </td>
+            </tr>
+            <tr class="row-last">
+                <td class="cell-full" colspan="2" valign="top">
+                    <div class="label" style="margin-bottom:6px;">Second supply surcharge</div>
+                    <div class="table-wrap" role="region" aria-label="Second supply surcharge table" tabindex="0">
+                        <table class="table">
+                            <thead>
+                            <tr>
+                                <th scope="col">Item</th>
+                                <th scope="col">Amount</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            <tr>
+                                <td>Import without surcharge</td>
+                                <td class="mono">{{importCostSelfBase}} CZK</td>
+                            </tr>
+                            <tr>
+                                <td>Surcharge</td>
+                                <td class="mono">{{importSurchargeSelf}} CZK</td>
+                            </tr>
+                            <tr>
+                                <td>Import with surcharge</td>
+                                <td class="mono"><strong>{{importCostSelf}} CZK</strong></td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="muted" style="margin:8px 0 0;">The second supply charges its day and night prices for everything taken from it. Whatever is taken beyond what was sent to it in the month is charged once more, {{overflowPrice}} CZK/kWh on top: {{importSelf}} kWh taken, {{exportSelf}} kWh sent, {{overflowKwh}} kWh over. The Financials table above counts the import with the surcharge.</p>
                 </td>
             </tr>
         </table>

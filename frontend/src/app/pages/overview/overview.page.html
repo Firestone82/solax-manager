@@ -21,11 +21,14 @@
   </section>
 
   <section class="two">
-    <article class="panel chart-card">
+    <article class="panel chart-card" appChartFrame>
       <header class="card-head">
         <h2>Spotová cena {{ title(store.priceDay()) }}</h2>
-        <app-day-picker label="Den spotové ceny" [day]="store.priceDay()" [today]="store.currentDay()" [min]="store.historyFrom()"
-                        (dayChange)="store.setPriceDay($event)" />
+        <div class="head-tools">
+          <app-day-picker label="Den spotové ceny" [day]="store.priceDay()" [today]="store.currentDay()" [min]="store.historyFrom()"
+                          (dayChange)="store.setPriceDay($event)" />
+          <app-chart-expand />
+        </div>
       </header>
       <p class="card-sub">{{ priceSummary() || ' ' }}</p>
       @if (store.pricesLoading()) {
@@ -36,11 +39,14 @@
       <app-legend [items]="priceLegend()" [toggleable]="false" />
     </article>
 
-    <article class="panel chart-card">
+    <article class="panel chart-card" appChartFrame>
       <header class="card-head">
         <h2>Kvalita počasí {{ title(store.weatherDay()) }}</h2>
-        <app-day-picker label="Den počasí" [day]="store.weatherDay()" [today]="store.currentDay()" [min]="store.historyFrom()"
-                        (dayChange)="store.setWeatherDay($event)" />
+        <div class="head-tools">
+          <app-day-picker label="Den počasí" [day]="store.weatherDay()" [today]="store.currentDay()" [min]="store.historyFrom()"
+                          (dayChange)="store.setWeatherDay($event)" />
+          <app-chart-expand />
+        </div>
       </header>
       <div class="card-sub with-toggle">
         <span>Nižší je slunečnější: typ počasí (0 jasno, 3–5 zataženo nebo déšť, 10+ bouřka) plus oblačnost / 100.</span>
@@ -77,10 +83,13 @@
                       (dayChange)="store.setBottomDay($event)" />
     </header>
 
-    <article class="panel">
+    <article class="panel" appChartFrame>
       <header class="card-head">
         <h2>Režim střídače</h2>
-        <span class="muted small">od půlnoci</span>
+        <div class="head-tools">
+          <span class="muted small">od půlnoci</span>
+          <app-chart-expand />
+        </div>
       </header>
       <p class="card-sub">
         Trvalý režim podle zaznamenaných změn (automatiky i ručních, i z aplikace SolaX). Nad ním okna dálkového řízení
@@ -97,9 +106,10 @@
       <app-legend [items]="modeLegend()" [toggleable]="false" />
     </article>
 
-    <article class="panel">
+    <article class="panel" appChartFrame>
       <header class="card-head">
         <h2>Plánované akce</h2>
+        <app-chart-expand />
       </header>
       @if (store.bottomLoading()) {
         <div class="skeleton plan-skeleton"></div>

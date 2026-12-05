@@ -2,6 +2,8 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { Activity } from '../../components/activity/activity';
 import { ChargingCard } from '../../components/charging-card/charging-card';
 import { DayPicker } from '../../components/day-picker/day-picker';
+import { ChartExpand } from '../../components/chart-expand/chart-expand';
+import { ChartFrame } from '../../core/chart-frame';
 import { Legend } from '../../components/legend/legend';
 import { EnergyFlow } from '../../components/energy-flow/energy-flow';
 import { MODE_COLOR, ModeChart, PlannedSegment } from '../../components/mode-chart/mode-chart';
@@ -18,7 +20,7 @@ import { LegendItem } from '../../core/legend';
 
 @Component({
   selector: 'app-overview-page',
-  imports: [DayPicker, Legend, StatTiles, EnergyFlow, PriceChart, WeatherChart, ModeChart, SellingCard, ChargingCard, QuickActions,
+  imports: [ChartExpand, ChartFrame, DayPicker, Legend, StatTiles, EnergyFlow, PriceChart, WeatherChart, ModeChart, SellingCard, ChargingCard, QuickActions,
     PlanChart, Activity],
   templateUrl: './overview.page.html',
   styleUrl: './overview.page.scss',
