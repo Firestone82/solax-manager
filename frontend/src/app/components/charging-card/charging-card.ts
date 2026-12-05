@@ -1,6 +1,7 @@
 import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { ApiService } from '../../core/api.service';
 import { DashboardStore } from '../../core/dashboard.store';
+import { OperationService } from '../../core/operations';
 import { money, num2, power, time } from '../../core/format';
 import { ArmDialog } from '../arm-dialog/arm-dialog';
 
@@ -40,7 +41,7 @@ const STATE_LABEL: Record<string, string> = {
     <div class="spacer"></div>
     <div class="buttons">
         @if (open()) {
-          <button type="button" class="btn danger" [disabled]="!store.controllable() || busy()" (click)="cancel()">Zrušit nákup</button>
+          <button type="button" class="btn danger" [class.loading]="cancelling()" [disabled]="!store.controllable() || busy()" (click)="cancel()">Zrušit nákup</button>
           <button type="button" class="btn" [disabled]="!store.controllable()" (click)="openDialog(true)">Přeplánovat okno</button>
         } @else {
           <button type="button" class="btn primary" [disabled]="!store.controllable()" (click)="openDialog(false)">Naplánovat nákup</button>
@@ -80,7 +81,9 @@ export class ChargingCard {
   protected readonly store = inject(DashboardStore);
   private readonly dialog = viewChild.required(ArmDialog);
 
-  protected readonly busy = signal(false);
+  private readonly ops = inject(OperationService);
+  protected readonly cancelling = signal(false);
+  protected readonly busy = computed(() => this.cancelling() || this.ops.running());
   protected readonly message = signal<{ text: string; error: boolean } | null>(null);
 
   private readonly plan = computed(() => this.store.charging()?.current ?? null);
@@ -135,15 +138,15 @@ export class ChargingCard {
   }
 
   protected async cancel(): Promise<void> {
-    this.busy.set(true);
+    this.cancelling.set(true);
     try {
-      await this.api.cancelCharging();
-      this.message.set({ text: 'Nákup zrušen.', error: false });
-      await this.store.refresh();
+      const done = await this.ops.run('Zrušení nákupu', () => this.api.cancelCharging());
+      const text = done?.message ? `${done.message[0].toUpperCase()}${done.message.slice(1)}.` : 'Nákup zrušen.';
+      this.message.set({ text, error: !!done && done.state !== 'DONE' });
     } catch (e) {
       this.message.set({ text: (e as Error).message, error: true });
     } finally {
-      this.busy.set(false);
+      this.cancelling.set(false);
     }
   }
 }

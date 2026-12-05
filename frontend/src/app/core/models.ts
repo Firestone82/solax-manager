@@ -298,6 +298,27 @@ export interface Sample {
 export interface Accepted {
   accepted: boolean;
   message: string;
+  /** Follow it at /api/operations/{id} while it runs. */
+  operationId?: string | null;
+}
+
+export type OperationState = 'RUNNING' | 'DONE' | 'FAILED';
+
+export interface OperationStep {
+  text: string;
+  state: OperationState;
+  at: string;
+}
+
+/** An action started from the dashboard, step by step. */
+export interface Operation {
+  id: string;
+  title: string;
+  startedAt: string;
+  finishedAt: string | null;
+  state: OperationState;
+  message: string | null;
+  steps: OperationStep[];
 }
 
 export interface SellingState {

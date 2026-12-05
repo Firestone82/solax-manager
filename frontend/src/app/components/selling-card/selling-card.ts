@@ -1,6 +1,7 @@
 import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { ApiService } from '../../core/api.service';
 import { DashboardStore } from '../../core/dashboard.store';
+import { OperationService } from '../../core/operations';
 import { money, num2, power, time } from '../../core/format';
 import { ArmDialog } from '../arm-dialog/arm-dialog';
 
@@ -37,12 +38,12 @@ import { ArmDialog } from '../arm-dialog/arm-dialog';
     <div class="spacer"></div>
     <div class="buttons">
         @if (open()) {
-          <button type="button" class="btn danger" [disabled]="!store.controllable() || busy()" (click)="cancel()">Zrušit plán</button>
+          <button type="button" class="btn danger" [class.loading]="pending() === 'cancel'" [disabled]="!store.controllable() || busy()" (click)="cancel()">Zrušit plán</button>
           <button type="button" class="btn" [disabled]="!store.controllable()" (click)="dialog().open(true, plan()?.dischargePower ?? store.selling()?.dischargePower, null, plan()?.stopSoc)">Přeplánovat okno</button>
         } @else {
           <button type="button" class="btn primary" [disabled]="!store.controllable()" (click)="dialog().open(false, store.selling()?.dischargePower)">Naplánovat okno</button>
         }
-        <button type="button" class="btn" [disabled]="!store.controllable() || busy()" (click)="replan()">Naplánovat znovu automaticky</button>
+        <button type="button" class="btn" [class.loading]="pending() === 'replan'" [disabled]="!store.controllable() || busy()" (click)="replan()">Naplánovat znovu automaticky</button>
     </div>
     @if (message(); as m) {
       <p class="message" [class.error]="m.error" role="status">{{ m.text }}</p>
@@ -77,7 +78,9 @@ export class SellingCard {
   protected readonly store = inject(DashboardStore);
   protected readonly dialog = viewChild.required(ArmDialog);
 
-  protected readonly busy = signal(false);
+  private readonly ops = inject(OperationService);
+  protected readonly pending = signal<string | null>(null);
+  protected readonly busy = computed(() => this.pending() !== null || this.ops.running());
   protected readonly message = signal<{ text: string; error: boolean } | null>(null);
 
   protected readonly plan = computed(() => this.store.selling()?.current ?? null);
@@ -134,28 +137,29 @@ export class SellingCard {
   );
 
   protected async cancel(): Promise<void> {
-    await this.act(async () => {
-      await this.api.cancelSelling();
-      return 'Plán prodeje zrušen.';
+    await this.act('cancel', async () => {
+      const done = await this.ops.run('Zrušení prodeje', () => this.api.cancelSelling());
+      if (done && done.state !== 'DONE') throw new Error(done.message ?? 'Prodej se nepodařilo zrušit.');
+      return done?.message ? `${done.message[0].toUpperCase()}${done.message.slice(1)}.` : 'Plán prodeje zrušen.';
     });
   }
 
   protected async replan(): Promise<void> {
-    await this.act(async () => {
+    await this.act('replan', async () => {
       const plan = await this.api.replanSelling();
       return plan.state === 'REJECTED' ? `Nové okno nevzniklo: ${plan.reason}.` : `Naplánováno ${time(plan.start)}–${time(plan.end)}.`;
     });
   }
 
-  private async act(action: () => Promise<string>): Promise<void> {
-    this.busy.set(true);
+  private async act(key: string, action: () => Promise<string>): Promise<void> {
+    this.pending.set(key);
     try {
       this.message.set({ text: await action(), error: false });
       await this.store.refresh();
     } catch (e) {
       this.message.set({ text: (e as Error).message, error: true });
     } finally {
-      this.busy.set(false);
+      this.pending.set(null);
     }
   }
 }

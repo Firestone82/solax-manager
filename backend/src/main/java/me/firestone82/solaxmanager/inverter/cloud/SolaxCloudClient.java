@@ -1,5 +1,6 @@
 package me.firestone82.solaxmanager.inverter.cloud;
 
+import me.firestone82.solaxmanager.operation.Progress;
 import me.firestone82.solaxmanager.inverter.cloud.CloudDtos.BatteryRealtime;
 import me.firestone82.solaxmanager.inverter.cloud.CloudDtos.CloudResponse;
 import me.firestone82.solaxmanager.inverter.cloud.CloudDtos.CommandResult;
@@ -423,6 +424,7 @@ public class SolaxCloudClient implements SolaxCloud {
             token = response.result().accessToken();
             tokenExpiresAt = clock.instant().plusSeconds(lifetime);
             log.info("SolaX Cloud | access token obtained, valid until {}", tokenExpiresAt);
+            Progress.done("Spojení se SolaX Cloud navázáno");
             return Optional.of(token);
         } catch (RestClientException e) {
             log.error("SolaX Cloud | token request failed: {}", e.getMessage());

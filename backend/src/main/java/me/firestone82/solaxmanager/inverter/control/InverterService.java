@@ -1,5 +1,6 @@
 package me.firestone82.solaxmanager.inverter.control;
 
+import me.firestone82.solaxmanager.operation.Progress;
 import me.firestone82.solaxmanager.inverter.cloud.CloudReading;
 import me.firestone82.solaxmanager.inverter.cloud.SolaxCloud;
 import me.firestone82.solaxmanager.inverter.modbus.SolaxModbus;
@@ -15,6 +16,7 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -24,7 +26,9 @@ import java.util.function.Supplier;
  * <p>
  * <b>Reading</b> merges both transports: the cloud first, then Modbus on top, so the
  * authoritative values (battery, work mode, export limit) always come from Modbus when it
- * answers. The result is cached for {@code snapshot-cache}.
+ * answers. The result is cached for {@code snapshot-cache}. A full reading takes several
+ * seconds (one Modbus request a second), so the dashboard gets the last reading at once from
+ * {@link #latest()} while a fresh one is read in the background.
  * <p>
  * <b>Writing</b> walks the configured transport chain (cloud first by default). A command the
  * cloud accepted is verified by reading the value back over Modbus - reads cost no flash
@@ -51,6 +55,7 @@ public class InverterService {
 
     private volatile InverterSnapshot cached;
     private volatile Instant cachedAt = Instant.EPOCH;
+    private final AtomicBoolean refreshing = new AtomicBoolean();
 
     public InverterService(SolaxModbus modbus, SolaxCloud cloud, ControlProperties properties,
                            ModeChangeRepository modeChanges, Clock clock) {
@@ -70,6 +75,32 @@ public class InverterService {
             }
             return refreshLocked();
         }
+    }
+
+    /**
+     * The last reading without waiting: when it is older than {@code snapshot-cache} a new one
+     * is read in the background and the next call gets it. Only the very first call, before
+     * anything was read, waits for the inverter.
+     */
+    public InverterSnapshot latest() {
+        InverterSnapshot last = cached;
+        if (last == null) {
+            return snapshot();
+        }
+
+        if (!clock.instant().isBefore(cachedAt.plus(properties.snapshotCache())) && refreshing.compareAndSet(false, true)) {
+            Thread.ofVirtual().name("snapshot-refresh").start(() -> {
+                try {
+                    refresh();
+                } catch (RuntimeException e) {
+                    log.warn("Inverter | background reading failed: {}", e.getMessage());
+                } finally {
+                    refreshing.set(false);
+                }
+            });
+        }
+
+        return last;
     }
 
     public InverterSnapshot refresh() {
@@ -166,6 +197,7 @@ public class InverterService {
 
         controlLock.lock();
         try {
+            Progress.step("Čtu aktuální režim ze střídače");
             WorkMode current = currentWorkMode().orElse(null);
 
             if (current == target) {
@@ -234,8 +266,10 @@ public class InverterService {
                         continue;
                     }
 
+                    Progress.step("Odesílám příkaz přes SolaX Cloud");
                     if (!viaCloud.get()) {
                         log.info("Control | cloud refused {}", what);
+                        Progress.stepFailed("cloud odmítl");
                         trail.append("cloud odmítl; ");
                         continue;
                     }
@@ -244,9 +278,12 @@ public class InverterService {
                         return ControlResult.applied(Transport.CLOUD, false, trail + "odesláno přes cloud");
                     }
 
+                    Progress.step("Čekám, až střídač příkaz převezme (ověřuji přes Modbus)");
                     if (awaitValue(readBack, arrived)) {
                         return ControlResult.applied(Transport.CLOUD, true, trail + "potvrzeno přes cloud");
                     }
+
+                    Progress.stepFailed("nedoručeno do " + properties.verifyTimeout().toSeconds() + " s");
 
                     log.warn("Control | {} accepted by the cloud but not applied within {}", what, properties.verifyTimeout());
                     trail.append("cloud nedoručil do ").append(properties.verifyTimeout().toSeconds()).append(" s; ");
@@ -257,9 +294,11 @@ public class InverterService {
                         continue;
                     }
 
+                    Progress.step("Zapisuji přímo do střídače přes Modbus");
                     if (viaModbus.get()) {
                         return ControlResult.applied(Transport.MODBUS, true, trail + "zapsáno přes Modbus");
                     }
+                    Progress.stepFailed("zápis selhal");
 
                     trail.append("zápis přes Modbus selhal; ");
                 }

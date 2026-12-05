@@ -5,6 +5,9 @@ import me.firestone82.solaxmanager.automation.charging.ChargingService;
 import me.firestone82.solaxmanager.common.Origin;
 import me.firestone82.solaxmanager.config.DashboardProperties;
 import me.firestone82.solaxmanager.inverter.control.InverterService;
+import me.firestone82.solaxmanager.inverter.control.RemoteControlService;
+import me.firestone82.solaxmanager.operation.Operation;
+import me.firestone82.solaxmanager.operation.Operations;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -12,6 +15,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -21,6 +25,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.ExecutorService;
 
 /** Buying from the grid: planned charging windows. */
 @RestController
@@ -31,8 +36,15 @@ public class ChargingController {
     private final DashboardProperties dashboard;
     private final InverterService inverter;
     private final Clock clock;
+    private final RemoteControlService remote;
+    private final Operations operations;
+    private final ExecutorService controlExecutor;
 
-    public ChargingController(ChargingService charging, DashboardProperties dashboard, InverterService inverter, Clock clock) {
+    public ChargingController(ChargingService charging, DashboardProperties dashboard, InverterService inverter, Clock clock,
+                              RemoteControlService remote, Operations operations, ExecutorService controlExecutor) {
+        this.remote = remote;
+        this.operations = operations;
+        this.controlExecutor = controlExecutor;
         this.charging = charging;
         this.dashboard = dashboard;
         this.inverter = inverter;
@@ -84,9 +96,21 @@ public class ChargingController {
     }
 
     @DeleteMapping("/arm")
-    public Optional<ChargingPlan> cancel() {
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public ControlController.Accepted cancel() {
         requireControl();
-        return charging.cancel(Origin.MANUAL);
+        Operation operation = operations.submit(controlExecutor, "Zrušení nákupu", "Ruším plán nákupu", op -> {
+            boolean running = charging.current().map(p -> p.state() == ChargingPlan.State.RUNNING).orElse(false);
+            Optional<ChargingPlan> cancelled = charging.cancel(Origin.MANUAL);
+            if (cancelled.isEmpty()) {
+                return new Operations.Outcome(true, "žádný nákup nebyl naplánovaný");
+            }
+            if (running && remote.active().isPresent()) {
+                return new Operations.Outcome(false, "nabíjení se nepodařilo ukončit - podrobnosti v aktivitě");
+            }
+            return new Operations.Outcome(true, running ? "nákup zrušen a nabíjení ukončeno" : "plán nákupu zrušen");
+        });
+        return new ControlController.Accepted(true, "Ruším nákup", operation.id());
     }
 
     /** The cheapest window still ahead that charges the battery to {@code targetSoc}. */

@@ -1,5 +1,6 @@
 package me.firestone82.solaxmanager.inverter.control;
 
+import me.firestone82.solaxmanager.operation.Progress;
 import me.firestone82.solaxmanager.activity.ActionLog;
 import me.firestone82.solaxmanager.activity.ActionType;
 import me.firestone82.solaxmanager.inverter.cloud.DeviceStatus;
@@ -158,13 +159,18 @@ public class RemoteControlService {
                     continue;
                 }
 
+                Progress.step("Odesílám příkaz dálkového řízení přes SolaX Cloud");
                 boolean accepted = sendEnergy(request.kind(), request.power(), request.duration(), request.targetSoc());
 
                 if (!accepted) {
+                    Progress.stepFailed("cloud odmítl");
                     trail.append("cloud odmítl; ");
                     continue;
                 }
 
+                if (modbus.isAvailable()) {
+                    Progress.step("Čekám, až střídač převezme dálkové řízení (ověřuji přes Modbus)");
+                }
                 boolean verified = !modbus.isAvailable()
                         || inverter.awaitValue(modbus::readRemoteControlActive, active -> active);
 
@@ -179,6 +185,8 @@ public class RemoteControlService {
 
                 log.warn("Remote control | cloud accepted the session but the inverter did not enter remote control within {}",
                         properties.verifyTimeout());
+                Progress.stepFailed("nedoručeno do " + properties.verifyTimeout().toSeconds() + " s");
+                Progress.step("Ruším nedoručený příkaz v cloudu");
                 // Do not leave a late delivery running alongside the fallback.
                 cloud.exitRemoteControl();
                 trail.append("cloud nedoručil do ").append(properties.verifyTimeout().toSeconds()).append(" s; ");
@@ -195,8 +203,10 @@ public class RemoteControlService {
                         ? ManualMode.FORCE_DISCHARGE
                         : ManualMode.FORCE_CHARGE;
 
+                Progress.step("Zapisuji náhradní režim MANUAL přímo přes Modbus");
                 // Sub-mode first, so the inverter never sits in MANUAL with a stale one.
                 if (!modbus.writeManualMode(manual) || !modbus.writeWorkMode(WorkMode.MANUAL)) {
+                    Progress.stepFailed("zápis selhal");
                     trail.append("zápis MANUAL přes Modbus selhal; ");
                     continue;
                 }
@@ -231,9 +241,13 @@ public class RemoteControlService {
         if (vpp.isPresent() && properties.remoteControl().contains(Transport.CLOUD)) {
             if (!cloud.isEnabled()) {
                 trail.append("cloud nedostupný; ");
-            } else if (!cloud.vppMode(vpp.get(), duration)) {
+            } else if (!sendWindow(vpp.get(), duration)) {
+                Progress.stepFailed("cloud odmítl");
                 trail.append("cloud odmítl; ");
             } else {
+                if (properties.verifyModeWindows() && modbus.isAvailable()) {
+                    Progress.step("Čekám, až střídač převezme dálkové řízení (ověřuji přes Modbus)");
+                }
                 boolean verified = !properties.verifyModeWindows() || !modbus.isAvailable()
                         || inverter.awaitValue(modbus::readRemoteControlActive, active -> active);
 
@@ -312,6 +326,7 @@ public class RemoteControlService {
             }
 
             // Started elsewhere (SolaX app) - the cloud is the only way out.
+            Progress.step("Ukončuji dálkové řízení přes SolaX Cloud");
             boolean ok = cloud.isEnabled() && cloud.exitRemoteControl();
             inverter.invalidate();
             return ok
@@ -324,6 +339,7 @@ public class RemoteControlService {
 
         if (session.managed()) {
             WorkMode restore = session.restoreMode() == null ? WorkMode.SELF_USE : session.restoreMode();
+            Progress.step("Vracím trvalý režim " + restore.label());
             result = inverter.setWorkMode(restore, origin);
 
             if (!result.ok()) {
@@ -332,12 +348,17 @@ public class RemoteControlService {
                 return result;
             }
         } else {
+            Progress.step("Ukončuji dálkové řízení přes SolaX Cloud");
             boolean ok = cloud.isEnabled() && cloud.exitRemoteControl();
 
             if (!ok) {
+                Progress.stepFailed("cloud odmítl");
                 return ControlResult.failed("cloud odmítl ukončení dálkového řízení");
             }
 
+            if (!session.isModeWindow() && modbus.isAvailable()) {
+                Progress.step("Ověřuji přes Modbus, že střídač dálkové řízení opustil");
+            }
             boolean verified = session.isModeWindow() || !modbus.isAvailable()
                     || inverter.awaitValue(modbus::readRemoteControlActive, active -> !active);
             result = ControlResult.applied(Transport.CLOUD, verified && modbus.isAvailable() && !session.isModeWindow(),
@@ -452,6 +473,11 @@ public class RemoteControlService {
     }
 
     // ------------------------------------------------------------------ delivery
+
+    private boolean sendWindow(SolaxCloud.VppMode mode, Duration duration) {
+        Progress.step("Odesílám příkaz dálkového řízení přes SolaX Cloud");
+        return cloud.vppMode(mode, duration);
+    }
 
     private boolean sendEnergy(RemoteSession.Kind kind, int power, Duration duration, Integer targetSoc) {
         return switch (kind) {
