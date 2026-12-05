@@ -537,6 +537,10 @@ dialog[open]::backdrop {
   inset: 5vh 5vw;
   z-index: 1000;
   overflow: auto;
+  /* a chart that is not a panel of its own (the days in a report) still gets one */
+  padding: 1.1rem 1.25rem;
+  border-radius: var(--radius-panel);
+  background: var(--surface);
   box-shadow: 0 0 0 100vmax rgb(15 23 42 / 0.55), var(--shadow);
 }
 
