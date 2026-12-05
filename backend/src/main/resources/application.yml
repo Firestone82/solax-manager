@@ -361,7 +361,7 @@ automation:
       maximum: 3950
       # "Do not export" - not zero, so the meter stays stable.
       minimum: 20
-      # Midday reduction.
+      # Midday reduction - only on the second supply; the metered grid is never reduced.
       midday: 2000
     price:
       # Export to the metered grid is closed below this price, CZK/kWh.

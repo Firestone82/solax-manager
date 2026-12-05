@@ -60,12 +60,18 @@ class ExportPolicyTest {
     }
 
     @Test
-    void middayReductionOnlyWhenReallySunny() {
-        assertThat(decide("12:30", SupplyState.HIGH, 3950, List.of(3.0, 3.0), 1.5)).isEqualTo(2000);
-        assertThat(decide("12:30", SupplyState.HIGH, 3950, List.of(3.0, 3.0), 2.2)).isEqualTo(2000);
-        assertThat(decide("12:30", SupplyState.HIGH, 3950, List.of(3.0, 3.0), 2.3)).isEqualTo(3950);
-        assertThat(decide("14:00", SupplyState.HIGH, 3950, List.of(3.0, 3.0), 1.5)).isEqualTo(3950);
+    void middayReductionOnlyOnTheSecondSupplyWhenReallySunny() {
         assertThat(decide("12:30", SupplyState.LOW, 3950, List.of(), 1.5)).isEqualTo(2000);
+        assertThat(decide("12:30", SupplyState.LOW, 3950, List.of(), 2.2)).isEqualTo(2000);
+        assertThat(decide("12:30", SupplyState.LOW, 3950, List.of(), 2.3)).isEqualTo(3950);
+        assertThat(decide("14:00", SupplyState.LOW, 3950, List.of(), 1.5)).isEqualTo(3950);
+    }
+
+    @Test
+    void theMeteredGridIsNeverReducedAtMidday() {
+        assertThat(decide("12:30", SupplyState.HIGH, 3950, List.of(3.0, 3.0), 1.5)).isEqualTo(3950);
+        // a limit reduced before is opened again
+        assertThat(decide("12:30", SupplyState.HIGH, 2000, List.of(3.0, 3.0), 1.5)).isEqualTo(3950);
         // a closed limit stays closed, midday or not
         assertThat(decide("12:30", SupplyState.HIGH, 3950, List.of(0.1, 0.1), 1.5)).isEqualTo(20);
     }
