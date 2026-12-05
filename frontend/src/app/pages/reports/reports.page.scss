@@ -446,3 +446,12 @@ app-legend {
 .card-head h2 {
   margin: 0;
 }
+
+/* the days chart sits inside the month's panel; opened over the page it needs its own */
+.day-chart {
+  margin-top: 1.25rem;
+}
+
+.day-chart .card-head h3 {
+  margin: 0;
+}

@@ -203,10 +203,15 @@
       </div>
 
       @if (detail()!.daily.length) {
-        <h3>Po dnech</h3>
-        <app-bar-chart [categories]="dayCategories()" [series]="daySeries()" [hidden]="daysHidden()" [format]="formatKwh"
-                       [tickFormat]="tickKwh" label="Energie po dnech měsíce" [chartHeight]="220" />
-        <app-legend [items]="monthLegend" [(hidden)]="daysHidden" />
+        <div class="day-chart" appChartFrame>
+          <header class="card-head">
+            <h3>{{ fmt.monthLabel(month) }} po dnech</h3>
+            <app-chart-expand />
+          </header>
+          <app-bar-chart [categories]="dayCategories()" [series]="daySeries()" [hidden]="daysHidden()" [format]="formatKwh"
+                         [tickFormat]="tickKwh" label="Energie po dnech měsíce" [chartHeight]="220" />
+          <app-legend [items]="monthLegend" [(hidden)]="daysHidden" />
+        </div>
 
         <div class="two">
           <div>
