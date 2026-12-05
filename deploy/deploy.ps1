@@ -26,7 +26,10 @@ param(
 $ErrorActionPreference = 'Stop'
 
 function Invoke-Checked([string]$Exe, [string[]]$Arguments) {
-  & $Exe @Arguments
+  # Windows PowerShell turns anything a program writes to stderr (npm's warnings, say) into an
+  # error that 'Stop' would end the script on; the exit code is what tells whether it failed.
+  $ErrorActionPreference = 'Continue'
+  & $Exe @Arguments 2>&1 | ForEach-Object { "$_" }
   if ($LASTEXITCODE -ne 0) { throw "$Exe failed with exit code $LASTEXITCODE" }
 }
 
