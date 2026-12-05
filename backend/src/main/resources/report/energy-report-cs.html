@@ -93,6 +93,11 @@
             padding: 0 0 12px 6px;
         }
 
+        .cell-full {
+            padding: 0;
+            vertical-align: top;
+        }
+
         /* The gap is only between rows, below the last one the section padding follows */
         .row-last .cell-left,
         .row-last .cell-right {
@@ -328,7 +333,7 @@
 
     <div class="section">
         <table class="layout columns" role="presentation" cellpadding="0" cellspacing="0">
-            <tr class="row-last">
+            <tr>
                 <td class="cell-left" width="50%" valign="top">
                     <div class="label" style="margin-bottom:6px;">Elektřina</div>
                     <div class="table-wrap" role="region" aria-label="Tabulka odběru a dodávky" tabindex="0">
@@ -378,14 +383,9 @@
                                 <td class="mono">{{exportRevenueGrid}} Kč</td>
                             </tr>
                             <tr>
-                                <td>Vlastní (bez přirážky)</td>
-                                <td class="mono">{{importCostSelfBase}} Kč</td>
-                                <td class="mono">{{exportRevenueSelf}} Kč</td>
-                            </tr>
-                            <tr>
-                                <td>Vlastní (s přirážkou)</td>
+                                <td>Vlastní</td>
                                 <td class="mono">{{importCostSelf}} Kč</td>
-                                <td class="mono"></td>
+                                <td class="mono">{{exportRevenueSelf}} Kč</td>
                             </tr>
                             <tr>
                                 <td></td>
@@ -395,6 +395,36 @@
                             </tbody>
                         </table>
                     </div>
+                </td>
+            </tr>
+            <tr class="row-last">
+                <td class="cell-full" colspan="2" valign="top">
+                    <div class="label" style="margin-bottom:6px;">Přirážka druhé přípojky</div>
+                    <div class="table-wrap" role="region" aria-label="Tabulka přirážky druhé přípojky" tabindex="0">
+                        <table class="table">
+                            <thead>
+                            <tr>
+                                <th scope="col">Položka</th>
+                                <th scope="col">Částka</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            <tr>
+                                <td>Odběr bez přirážky</td>
+                                <td class="mono">{{importCostSelfBase}} Kč</td>
+                            </tr>
+                            <tr>
+                                <td>Přirážka</td>
+                                <td class="mono">{{importSurchargeSelf}} Kč</td>
+                            </tr>
+                            <tr>
+                                <td>Odběr s přirážkou</td>
+                                <td class="mono"><strong>{{importCostSelf}} Kč</strong></td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="muted" style="margin:8px 0 0;">Druhá přípojka účtuje za vše odebrané svou denní a noční cenu. Co se za měsíc odebere nad to, co se do ní dodalo, se platí ještě jednou, navíc {{overflowPrice}} Kč/kWh: odebráno {{importSelf}} kWh, dodáno {{exportSelf}} kWh, nad dodávku {{overflowKwh}} kWh. Tabulka Finance výše počítá odběr s přirážkou.</p>
                 </td>
             </tr>
         </table>
