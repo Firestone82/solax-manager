@@ -140,6 +140,11 @@ solax:
     verify-mode-windows: false
     # Longest window one command carries (the cloud takes a 16 bit number of seconds).
     max-window: 18h
+    # The cloud reports a command as issued long before the battery reacts, if it reacts at
+    # all (an inverter idling at night may take the session and not charge). A charging or
+    # selling session whose battery has not moved within this time is sent once more; if it
+    # still does not move, the dashboard says so.
+    delivery-timeout: 3m
 
 # -----------------------------------------------------------------------------
 #  Supply switch on GPIO BCM 17: HIGH = metered (CEZ) grid, LOW = second supply.

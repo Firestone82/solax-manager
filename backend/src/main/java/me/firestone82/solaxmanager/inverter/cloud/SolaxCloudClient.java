@@ -263,22 +263,30 @@ public class SolaxCloudClient implements SolaxCloud {
     }
 
     private <T> Optional<T> get(String description, String uri, ParameterizedTypeReference<CloudResponse<T>> type, Object... vars) {
-        Optional<String> bearer = token();
-        if (bearer.isEmpty()) {
-            return Optional.empty();
-        }
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            Optional<String> bearer = token();
+            if (bearer.isEmpty()) {
+                return Optional.empty();
+            }
 
-        try {
-            CloudResponse<T> response = http.get()
-                    .uri(uri, vars)
-                    .header("Authorization", "bearer " + bearer.get())
-                    .retrieve()
-                    .body(type);
-            return unwrap(description, response);
-        } catch (RestClientResponseException e) {
-            handleHttpError(description, e);
-        } catch (RestClientException e) {
-            log.warn("SolaX Cloud | {} failed: {}", description, e.getMessage());
+            try {
+                CloudResponse<T> response = http.get()
+                        .uri(uri, vars)
+                        .header("Authorization", "bearer " + bearer.get())
+                        .retrieve()
+                        .body(type);
+                if (attempt == 1 && tokenTakenOver(description, response)) {
+                    continue;
+                }
+                return unwrap(description, response);
+            } catch (RestClientResponseException e) {
+                if (handleHttpError(description, e) && attempt == 1) {
+                    continue;
+                }
+            } catch (RestClientException e) {
+                log.warn("SolaX Cloud | {} failed: {}", description, e.getMessage());
+            }
+            return Optional.empty();
         }
 
         return Optional.empty();
@@ -289,48 +297,74 @@ public class SolaxCloudClient implements SolaxCloud {
             return false;
         }
 
-        Optional<String> bearer = token();
-        if (bearer.isEmpty()) {
-            return false;
-        }
-
-        try {
-            CloudResponse<Map<String, CommandResult>> response = http.post()
-                    .uri(path)
-                    .header("Authorization", "bearer " + bearer.get())
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(body)
-                    .retrieve()
-                    .body(new ParameterizedTypeReference<CloudResponse<Map<String, CommandResult>>>() {
-                    });
-
-            Optional<Map<String, CommandResult>> results = unwrap(description, response);
-            if (results.isEmpty() || results.get().isEmpty()) {
-                log.warn("SolaX Cloud | {} - no device result", description);
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            Optional<String> bearer = token();
+            if (bearer.isEmpty()) {
                 return false;
             }
 
-            boolean accepted = true;
-            for (Map.Entry<String, CommandResult> entry : results.get().entrySet()) {
-                CommandResult result = entry.getValue();
-                if (result.isAccepted()) {
-                    log.info("SolaX Cloud | {} -> {}", description, result.describe());
-                } else {
-                    log.warn("SolaX Cloud | {} -> {}", description, result.describe());
-                    accepted = false;
+            try {
+                CloudResponse<Map<String, CommandResult>> response = http.post()
+                        .uri(path)
+                        .header("Authorization", "bearer " + bearer.get())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(body)
+                        .retrieve()
+                        .body(new ParameterizedTypeReference<CloudResponse<Map<String, CommandResult>>>() {
+                        });
+                if (attempt == 1 && tokenTakenOver(description, response)) {
+                    continue;
                 }
+                return accepted(description, response);
+            } catch (RestClientResponseException e) {
+                if (handleHttpError(description, e) && attempt == 1) {
+                    continue;
+                }
+            } catch (RestClientException e) {
+                log.warn("SolaX Cloud | {} failed: {}", description, e.getMessage());
             }
-
-            // A command makes the cached reading stale.
-            cachedAt = Instant.EPOCH;
-            return accepted;
-        } catch (RestClientResponseException e) {
-            handleHttpError(description, e);
-        } catch (RestClientException e) {
-            log.warn("SolaX Cloud | {} failed: {}", description, e.getMessage());
+            return false;
         }
 
         return false;
+    }
+
+    private boolean accepted(String description, CloudResponse<Map<String, CommandResult>> response) {
+        Optional<Map<String, CommandResult>> results = unwrap(description, response);
+        if (results.isEmpty() || results.get().isEmpty()) {
+            log.warn("SolaX Cloud | {} - no device result", description);
+            return false;
+        }
+
+        boolean accepted = true;
+        for (Map.Entry<String, CommandResult> entry : results.get().entrySet()) {
+            CommandResult result = entry.getValue();
+            if (result.isAccepted()) {
+                log.info("SolaX Cloud | {} -> {}", description, result.describe());
+            } else {
+                log.warn("SolaX Cloud | {} -> {}", description, result.describe());
+                accepted = false;
+            }
+        }
+
+        // A command makes the cached reading stale.
+        cachedAt = Instant.EPOCH;
+        return accepted;
+    }
+
+    /**
+     * The cloud keeps one valid token per client id: whoever asks for a new one - another
+     * installation of this application, a script with the same credentials - invalidates
+     * the previous one. Such a response is answered by a new token and one more attempt.
+     */
+    private boolean tokenTakenOver(String description, CloudResponse<?> response) {
+        if (response == null || response.code() == null || response.code() != TOKEN_INVALID) {
+            return false;
+        }
+
+        log.warn("SolaX Cloud | {}: the access token is no longer valid - is another client using the same API credentials? Getting a new one", description);
+        invalidateToken();
+        return true;
     }
 
     private <T> Optional<T> unwrap(String description, CloudResponse<T> response) {
@@ -350,11 +384,14 @@ public class SolaxCloudClient implements SolaxCloud {
         return Optional.ofNullable(response.result());
     }
 
-    private void handleHttpError(String description, RestClientResponseException e) {
+    /** @return true when the token was refused and a new one should be tried */
+    private boolean handleHttpError(String description, RestClientResponseException e) {
         log.warn("SolaX Cloud | {} failed with HTTP {}", description, e.getStatusCode().value());
         if (e.getStatusCode().value() == 401 || e.getStatusCode().value() == 403) {
             invalidateToken();
+            return true;
         }
+        return false;
     }
 
     private synchronized Optional<String> token() {

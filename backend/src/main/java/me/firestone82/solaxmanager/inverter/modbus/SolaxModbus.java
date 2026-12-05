@@ -196,6 +196,11 @@ public class SolaxModbus {
         return modbus.readInput("battery SOC", IN_BATTERY_SOC, 1).map(r -> r[0]);
     }
 
+    /** W, positive while the battery charges, negative while it discharges. */
+    public Optional<Integer> readBatteryPower() {
+        return modbus.readInput("battery power", IN_BATTERY_POWER, 1).map(r -> signed16(r[0]));
+    }
+
     /** W. */
     public Optional<Integer> readExportLimit() {
         return modbus.readHolding("export limit", HOLD_EXPORT_LIMIT, 1).map(r -> r[0] * 10);

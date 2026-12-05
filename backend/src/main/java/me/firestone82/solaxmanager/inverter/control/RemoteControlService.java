@@ -2,6 +2,7 @@ package me.firestone82.solaxmanager.inverter.control;
 
 import me.firestone82.solaxmanager.activity.ActionLog;
 import me.firestone82.solaxmanager.activity.ActionType;
+import me.firestone82.solaxmanager.inverter.cloud.DeviceStatus;
 import me.firestone82.solaxmanager.inverter.cloud.SolaxCloud;
 import me.firestone82.solaxmanager.inverter.modbus.SolaxModbus;
 import me.firestone82.solaxmanager.inverter.model.ManualMode;
@@ -21,7 +22,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Remote control sessions: selling, charging, and work mode windows.
@@ -62,6 +65,11 @@ public class RemoteControlService {
     private final ApplicationEventPublisher events;
     private final Clock clock;
     private final int reserveSoc;
+    /** Cloud charging and selling sessions whose battery is watched, by session id. */
+    private final Map<Long, Delivery> deliveries = new ConcurrentHashMap<>();
+
+    private record Delivery(int attempts, Instant lastSent, boolean settled) {
+    }
 
     public RemoteControlService(InverterService inverter, SolaxModbus modbus, SolaxCloud cloud,
                                 ControlProperties properties, RemoteSessionRepository sessions,
@@ -150,12 +158,7 @@ public class RemoteControlService {
                     continue;
                 }
 
-                boolean accepted = switch (request.kind()) {
-                    case DISCHARGE -> cloud.pushPower(request.power(), request.duration());
-                    case CHARGE -> cloud.pushPower(-request.power(), request.duration());
-                    case CHARGE_TO_SOC -> cloud.socTarget(request.targetSoc(), request.power());
-                    case MODE_WINDOW -> false;
-                };
+                boolean accepted = sendEnergy(request.kind(), request.power(), request.duration(), request.targetSoc());
 
                 if (!accepted) {
                     trail.append("cloud odmítl; ");
@@ -168,6 +171,7 @@ public class RemoteControlService {
                 if (verified) {
                     RemoteSession session = sessions.insert(request.kind(), Transport.CLOUD, origin, now, endsAt,
                             request.targetSoc(), request.power(), null, null, false);
+                    deliveries.put(session.id(), new Delivery(1, now, false));
                     inverter.invalidate();
                     return new StartResult(ControlResult.applied(Transport.CLOUD, modbus.isAvailable(),
                             trail + "dálkové řízení přes cloud"), session);
@@ -345,6 +349,7 @@ public class RemoteControlService {
     }
 
     private void finish(RemoteSession session, String reason) {
+        deliveries.remove(session.id());
         sessions.end(session.id(), clock.instant(), reason);
         inverter.invalidate();
         RemoteSession ended = sessions.findById(session.id()).orElse(session);
@@ -407,6 +412,10 @@ public class RemoteControlService {
             return;
         }
 
+        if (!session.isModeWindow()) {
+            checkDelivery(session, soc, now);
+        }
+
         // The register reliably reflects modes 1-4 only, so mode windows end by time alone.
         if (!session.isModeWindow() && modbus.isAvailable()
                 && now.isAfter(session.startedAt().plus(properties.verifyTimeout()))) {
@@ -440,6 +449,78 @@ public class RemoteControlService {
                 }
             }
         });
+    }
+
+    // ------------------------------------------------------------------ delivery
+
+    private boolean sendEnergy(RemoteSession.Kind kind, int power, Duration duration, Integer targetSoc) {
+        return switch (kind) {
+            case DISCHARGE -> cloud.pushPower(power, duration);
+            case CHARGE -> cloud.pushPower(-power, duration);
+            case CHARGE_TO_SOC -> cloud.socTarget(targetSoc, power);
+            case MODE_WINDOW -> false;
+        };
+    }
+
+    /**
+     * Watches the battery of a cloud charging or selling session: once it moves, the session
+     * is confirmed on the dashboard; if it does not within the delivery timeout, the command is
+     * sent again, and if it still does not, the dashboard says the inverter does not react.
+     */
+    private void checkDelivery(RemoteSession session, Integer soc, Instant now) {
+        Delivery delivery = deliveries.computeIfAbsent(session.id(), id -> new Delivery(1, now, false));
+        if (delivery.settled() || !modbus.isAvailable()) {
+            return;
+        }
+
+        Integer watts = modbus.readBatteryPower().orElse(null);
+        DeliveryCheck.Verdict verdict = DeliveryCheck.judge(session, watts, soc, reserveSoc,
+                delivery.attempts(), delivery.lastSent(), now, properties.deliveryTimeout());
+        ActionType type = session.isDischarge() ? ActionType.SELL_START : ActionType.CHARGE;
+        String what = session.isDischarge() ? "vybíjí" : "nabíjí";
+
+        switch (verdict) {
+            case WAIT -> {
+            }
+            case NOT_APPLICABLE -> deliveries.put(session.id(), new Delivery(delivery.attempts(), delivery.lastSent(), true));
+            case DELIVERED -> {
+                deliveries.put(session.id(), new Delivery(delivery.attempts(), delivery.lastSent(), true));
+                actions.changed(session.origin(), type, "Baterie se " + what,
+                        Math.abs(watts) + " W" + (delivery.attempts() > 1 ? " - až po opakovaném odeslání příkazu" : ""));
+            }
+            case RESEND -> {
+                Duration remaining = session.endsAt() == null ? null : Duration.between(now, session.endsAt());
+                if (remaining != null && remaining.compareTo(Duration.ofMinutes(1)) < 0) {
+                    deliveries.put(session.id(), new Delivery(delivery.attempts(), delivery.lastSent(), true));
+                    return;
+                }
+
+                log.warn("Remote control | session #{}: battery at {} W after {}, sending the command again",
+                        session.id(), watts, Duration.between(delivery.lastSent(), now));
+                boolean sent = sendEnergy(session.kind(), session.power(), remaining, session.targetSoc());
+                deliveries.put(session.id(), new Delivery(delivery.attempts() + 1, now, false));
+                inverter.invalidate();
+                actions.record(session.origin(), type, "Baterie na příkaz nereaguje, posílám ho znovu",
+                        situation(watts, delivery, now) + (sent ? "" : "; cloud nový příkaz odmítl"), sent, false);
+            }
+            case GIVE_UP -> {
+                log.warn("Remote control | session #{}: the battery does not follow ({} W) even after the command was sent again",
+                        session.id(), watts);
+                deliveries.put(session.id(), new Delivery(delivery.attempts(), delivery.lastSent(), true));
+                actions.failed(session.origin(), type, "Střídač baterii ne" + what,
+                        situation(watts, delivery, now) + " - relace dál běží, ukončit ji jde z nástěnky");
+            }
+        }
+    }
+
+    private String situation(Integer watts, Delivery delivery, Instant now) {
+        Integer status = inverter.snapshot().deviceStatus();
+        String detail = "baterie " + watts + " W " + Duration.between(delivery.lastSent(), now).toMinutes()
+                + " min po odeslání příkazu, stav střídače: " + DeviceStatus.describe(status);
+        if (status != null && (status == 100 || status == 109 || status == 110)) {
+            detail += " (nečinný střídač s baterií na minimu ji nemusí probudit)";
+        }
+        return detail;
     }
 
     // ------------------------------------------------------------------ helpers

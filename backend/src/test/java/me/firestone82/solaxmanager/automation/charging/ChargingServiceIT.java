@@ -6,6 +6,7 @@ import me.firestone82.solaxmanager.common.Origin;
 import me.firestone82.solaxmanager.inverter.control.RemoteControlService;
 import me.firestone82.solaxmanager.inverter.control.RemoteSession;
 import me.firestone82.solaxmanager.inverter.sim.SimulatedInverter;
+import me.firestone82.solaxmanager.prices.PriceService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -34,6 +35,9 @@ class ChargingServiceIT extends IntegrationTestBase {
 
     @Autowired
     Clock clock;
+
+    @Autowired
+    PriceService prices;
 
     @Test
     void aWindowStartsAChargeByRemoteControl() {
@@ -109,6 +113,8 @@ class ChargingServiceIT extends IntegrationTestBase {
     @Test
     void theCheapestWindowForATargetIsSuggested() {
         simulator.setSoc(50);
+        // scheduling is off in tests - without this the prices are there only when another test fetched them
+        prices.refresh();
 
         Optional<ChargingService.Suggestion> suggestion = charging.suggest(80, 5000);
 
