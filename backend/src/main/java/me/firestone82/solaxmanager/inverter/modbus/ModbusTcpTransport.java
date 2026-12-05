@@ -113,7 +113,10 @@ public class ModbusTcpTransport implements ModbusTransport {
         int byteCount = response.length > 1 ? response[1] & 0xFF : -1;
 
         if (response[0] != function || byteCount != count * 2 || response.length < 2 + byteCount) {
-            throw new ModbusException("Malformed response reading 0x" + Integer.toHexString(address), false);
+            // The SolaX dongle sometimes answers with data meant for another request; the
+            // connection is out of step after that, a fresh one is not.
+            close();
+            throw new ModbusException("Malformed response reading 0x" + Integer.toHexString(address), true);
         }
 
         int[] registers = new int[count];

@@ -23,8 +23,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   <li><b>one at a time, spaced out</b> - a single worker thread, at least
  *       {@code request-delay} between requests; the inverter drops faster ones;</li>
  *   <li><b>idle recycling</b> - the inverter closes idle connections without telling anyone,
- *       so a connection idle longer than {@code idle-timeout} is re-opened before use, and a
- *       request that still hits a dead socket is retried once on a fresh one;</li>
+ *       so a connection idle longer than {@code idle-timeout} is re-opened before use;</li>
+ *   <li><b>retries</b> - the SolaX dongle now and then does not answer in time or answers with
+ *       another request's data, so a read is tried up to {@value #READ_ATTEMPTS} times and a
+ *       write {@value #WRITE_ATTEMPTS} times, each time on a fresh connection; only a request
+ *       that fails every time counts as a failure;</li>
  *   <li><b>failure limit</b> - {@code max-consecutive-failures} failed requests in a row stop
  *       the application;</li>
  *   <li><b>write budget</b> - at most {@code max-writes-per-window} writes per
@@ -35,6 +38,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class ModbusGateway {
 
     private static final Logger log = LoggerFactory.getLogger(ModbusGateway.class);
+
+    static final int READ_ATTEMPTS = 3;
+    /** A write is repeated once only: a lost acknowledgement may mean it already happened. */
+    static final int WRITE_ATTEMPTS = 2;
 
     private final ModbusTransport transport;
     private final ModbusProperties properties;
@@ -64,11 +71,11 @@ public class ModbusGateway {
     }
 
     public Optional<int[]> readHolding(String name, int address, int count) {
-        return submit("read " + name, () -> transport.readHolding(properties.unitId(), address, count));
+        return submit("read " + name, READ_ATTEMPTS, () -> transport.readHolding(properties.unitId(), address, count));
     }
 
     public Optional<int[]> readInput(String name, int address, int count) {
-        return submit("read " + name, () -> transport.readInput(properties.unitId(), address, count));
+        return submit("read " + name, READ_ATTEMPTS, () -> transport.readInput(properties.unitId(), address, count));
     }
 
     /**
@@ -98,7 +105,7 @@ public class ModbusGateway {
         }
 
         log.info("Modbus | write {} (0x{}) = {} [budget {}/{}]", name, hex(address), value, budget.used(), budget.limit());
-        return submit("write " + name, () -> {
+        return submit("write " + name, WRITE_ATTEMPTS, () -> {
             transport.writeSingle(properties.unitId(), address, value);
             return Boolean.TRUE;
         }).orElse(false);
@@ -109,7 +116,7 @@ public class ModbusGateway {
      * Not counted: it is repeated on every start and wears nothing.
      */
     public boolean writeUncounted(String name, int address, int value) {
-        return submit("write " + name, () -> {
+        return submit("write " + name, WRITE_ATTEMPTS, () -> {
             transport.writeSingle(properties.unitId(), address, value);
             return Boolean.TRUE;
         }).orElse(false);
@@ -119,10 +126,11 @@ public class ModbusGateway {
         return consecutiveFailures.get();
     }
 
-    private <T> Optional<T> submit(String description, Callable<T> request) {
-        Future<T> future = worker.submit(() -> execute(request));
+    private <T> Optional<T> submit(String description, int attempts, Callable<T> request) {
+        Future<T> future = worker.submit(() -> execute(description, attempts, request));
 
-        long timeout = properties.timeout().toMillis() * 3 + properties.requestDelay().toMillis() * 2 + 1000;
+        // every attempt may wait for a connection and an answer, with a pause before each
+        long timeout = (properties.timeout().toMillis() * 2 + properties.requestDelay().toMillis()) * attempts + 1000;
 
         try {
             T result = future.get(timeout, TimeUnit.MILLISECONDS);
@@ -145,7 +153,7 @@ public class ModbusGateway {
     }
 
     /** Runs on the worker thread. */
-    private <T> T execute(Callable<T> request) throws Exception {
+    private <T> T execute(String description, int attempts, Callable<T> request) throws Exception {
         long wait = lastRequestAt + properties.requestDelay().toMillis() - System.currentTimeMillis();
         if (wait > 0) {
             Thread.sleep(wait);
@@ -163,14 +171,19 @@ public class ModbusGateway {
                 }
 
                 try {
-                    return request.call();
+                    T result = request.call();
+                    if (attempt > 1) {
+                        log.debug("Modbus | {} succeeded on attempt {}", description, attempt);
+                    }
+                    return result;
                 } catch (ModbusException e) {
-                    if (attempt >= 2 || !e.isConnectionProblem()) {
+                    if (attempt >= attempts || !e.isConnectionProblem()) {
                         throw e;
                     }
 
-                    log.debug("Modbus | {} - reconnecting and retrying once", e.getMessage());
+                    log.debug("Modbus | {}: {} - reconnecting and trying again ({}/{})", description, e.getMessage(), attempt + 1, attempts);
                     transport.close();
+                    Thread.sleep(properties.requestDelay().toMillis());
                 }
             }
         } finally {
