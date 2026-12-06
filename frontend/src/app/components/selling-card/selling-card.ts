@@ -1,6 +1,7 @@
 import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { ApiService } from '../../core/api.service';
 import { DashboardStore } from '../../core/dashboard.store';
+import { ToastService } from '../../core/toast';
 import { OperationService } from '../../core/operations';
 import { money, num2, power, time } from '../../core/format';
 import { ArmDialog } from '../arm-dialog/arm-dialog';
@@ -45,11 +46,7 @@ import { ArmDialog } from '../arm-dialog/arm-dialog';
         }
         <button type="button" class="btn" [class.loading]="pending() === 'replan'" [disabled]="!store.controllable() || busy()" (click)="replan()">Naplánovat znovu automaticky</button>
     </div>
-    @if (message(); as m) {
-      <p class="message" [class.error]="m.error" role="status">{{ m.text }}</p>
-    }
-
-    <app-arm-dialog kind="sell" (armed)="message.set({ text: $event, error: false })" />
+    <app-arm-dialog kind="sell" />
   `,
   styles: `
     :host { display: flex; flex-direction: column; gap: 0.9rem; height: 100%; container-type: inline-size; }
@@ -68,8 +65,6 @@ import { ArmDialog } from '../arm-dialog/arm-dialog';
     dt { color: var(--muted); }
     dd { margin: 0; }
     .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-    .message { font-size: var(--step--1); font-weight: 600; color: var(--success); }
-    .message.error { color: var(--danger); }
     @media (max-width: 480px) { .facts div { grid-template-columns: 1fr; gap: 0; } .big { font-size: 1.1rem; } }
   `,
 })
@@ -81,7 +76,7 @@ export class SellingCard {
   private readonly ops = inject(OperationService);
   protected readonly pending = signal<string | null>(null);
   protected readonly busy = computed(() => this.pending() !== null || this.ops.running());
-  protected readonly message = signal<{ text: string; error: boolean } | null>(null);
+  private readonly toast = inject(ToastService);
 
   protected readonly plan = computed(() => this.store.selling()?.current ?? null);
   protected readonly open = computed(() => this.plan()?.state === 'ARMED' || this.plan()?.state === 'RUNNING');
@@ -154,10 +149,10 @@ export class SellingCard {
   private async act(key: string, action: () => Promise<string>): Promise<void> {
     this.pending.set(key);
     try {
-      this.message.set({ text: await action(), error: false });
+      this.toast.success(await action());
       await this.store.refresh();
     } catch (e) {
-      this.message.set({ text: (e as Error).message, error: true });
+      this.toast.error((e as Error).message);
     } finally {
       this.pending.set(null);
     }

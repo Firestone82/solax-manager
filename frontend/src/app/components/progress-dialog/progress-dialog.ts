@@ -63,7 +63,7 @@ import { OperationService } from '../../core/operations';
     .dialog.failed .result { color: var(--danger); }
     .hint { font-size: var(--step--1); color: var(--muted); }
     .actions { display: flex; justify-content: flex-end; }
-    .chip { position: fixed; z-index: 1100; right: 1rem; bottom: 1rem; display: inline-flex; align-items: center; gap: 0.5rem;
+    .chip { position: fixed; z-index: 1100; left: 1rem; bottom: 1rem; display: inline-flex; align-items: center; gap: 0.5rem;
       padding: 0.5rem 0.85rem; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
       box-shadow: var(--shadow); cursor: pointer; font-size: var(--step--1); }
   `,
