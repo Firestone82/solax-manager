@@ -244,8 +244,8 @@ export class ReportsPage implements OnInit, OnDestroy {
       const running = !!data.running;
       if (this.wasRunning && !running) {
         const last = data.runs[0];
-        if (last?.status === 'OK') this.toast.success(`Report za ${monthLabel(last.month)} je hotový.`);
-        else if (last?.status === 'FAILED') this.toast.error(`Report za ${monthLabel(last.month)} se nepodařil – podrobnosti v posledních bězích.`);
+        if (last?.status === 'OK') this.toast.success(`Report za ${monthLabel(last.month)} je hotový`, last.message ?? undefined);
+        else if (last?.status === 'FAILED') this.toast.error(`Report za ${monthLabel(last.month)} se nepodařil`, last.message ?? 'Podrobnosti jsou v posledních bězích.');
         if (last && this.selected() === last.month) void this.loadDetail(last.month);
       }
       this.wasRunning = running;
@@ -447,11 +447,12 @@ export class ReportsPage implements OnInit, OnDestroy {
     this.starting.set(true);
     try {
       await this.api.runReport(month, email);
-      this.toast.info(`Zpracovávám report za ${monthLabel(month)}${email ? ' a pošlu ho e-mailem' : ''} – stahují se data z portálů.`);
+      this.toast.info(`Zpracovávám report za ${monthLabel(month)}`,
+        `Stahují se data z portálů, může to trvat několik minut${email ? '; pak se report pošle e-mailem' : ''}.`);
       this.wasRunning = true;
       await this.load();
     } catch (e) {
-      this.toast.error((e as Error).message);
+      this.toast.error('Report se nepodařilo spustit', (e as Error).message);
     } finally {
       this.starting.set(false);
     }

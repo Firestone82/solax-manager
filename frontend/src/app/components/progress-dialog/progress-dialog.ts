@@ -27,14 +27,9 @@ import { OperationService } from '../../core/operations';
               </li>
             }
           </ol>
-          @if (op.state !== 'RUNNING') {
-            <p class="result" role="status">{{ op.state === 'DONE' ? 'Hotovo' : 'Nepodařilo se' }}@if (op.message) {: {{ op.message }}}</p>
-            <div class="actions"><button type="button" class="btn" (click)="ops.close()">Zavřít</button></div>
-          } @else {
-            <p class="hint">Střídač odpovídá s prodlevou, ověření může trvat až minutu a půl. Okno jde zavřít, akce poběží dál.</p>
-          }
+          <p class="hint">Střídač odpovídá s prodlevou, ověření může trvat až minutu a půl. Okno jde zavřít, akce poběží dál.</p>
         </section>
-      } @else if (op.state === 'RUNNING') {
+      } @else {
         <button type="button" class="chip" (click)="ops.hidden.set(false)"><i class="spinner"></i>{{ op.title }}…</button>
       }
     }
@@ -58,11 +53,7 @@ import { OperationService } from '../../core/operations';
       border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
-    .result { font-weight: 600; }
-    .dialog.done .result { color: var(--success); }
-    .dialog.failed .result { color: var(--danger); }
     .hint { font-size: var(--step--1); color: var(--muted); }
-    .actions { display: flex; justify-content: flex-end; }
     .chip { position: fixed; z-index: 1100; left: 1rem; bottom: 1rem; display: inline-flex; align-items: center; gap: 0.5rem;
       padding: 0.5rem 0.85rem; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
       box-shadow: var(--shadow); cursor: pointer; font-size: var(--step--1); }

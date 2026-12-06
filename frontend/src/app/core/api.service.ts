@@ -34,8 +34,9 @@ export class ApiService {
     return this.get('/api/config');
   }
 
-  overview(): Promise<Overview> {
-    return this.get('/api/overview');
+  /** @param maxAge how old the inverter reading may be, seconds; the server's default otherwise */
+  overview(maxAge?: number): Promise<Overview> {
+    return this.get('/api/overview', maxAge ? { maxAge: String(maxAge) } : undefined);
   }
 
   prices(day: string): Promise<Prices> {

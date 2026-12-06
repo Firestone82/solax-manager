@@ -5,10 +5,17 @@ import { ActionEntry, AppConfig, ChargingState, Overview, Plan, Prices, SellingS
 
 /**
  * Everything the overview page shows. The present - the inverter, selling, buying - is always
- * live and refreshed every `refreshSeconds` (from the server's configuration). The charts can
+ * live and refreshed every `refreshSeconds` (from the server's configuration); for a few
+ * minutes after a change made from the dashboard every {@link FAST_SECONDS} seconds, so its
+ * effect shows up quickly. The charts can
  * look at another day: the spot prices and the weather each on their own, the work mode,
  * the planned actions and the activity together.
  */
+/** Refresh period after a change made from the dashboard, seconds. */
+export const FAST_SECONDS = 10;
+/** How long the faster refresh lasts after the last change, minutes. */
+export const FAST_MINUTES = 3;
+
 @Injectable({ providedIn: 'root' })
 export class DashboardStore {
   private readonly api = inject(ApiService);
@@ -49,7 +56,14 @@ export class DashboardStore {
   /** The earliest day anything was recorded. */
   readonly historyFrom = computed(() => this.config()?.historyFrom ?? this.currentDay());
 
-  private timer: ReturnType<typeof setInterval> | null = null;
+  /** When the next automatic refresh is due, ms. */
+  readonly nextRefreshAt = signal<number | null>(null);
+  /** Until when it refreshes every {@link FAST_SECONDS} seconds, ms. */
+  readonly fastUntil = signal(0);
+  /** Seconds between two automatic refreshes right now. */
+  readonly interval = signal(60);
+
+  private timer: ReturnType<typeof setTimeout> | null = null;
   private started = false;
   private readonly requests = { top: 0, prices: 0, weather: 0, bottom: 0 };
 
@@ -71,22 +85,58 @@ export class DashboardStore {
     }
 
     await this.refresh();
-    const seconds = this.config()?.refreshSeconds ?? 60;
-    this.timer = setInterval(() => this.refresh(false), Math.max(10, seconds) * 1000);
+    this.schedule();
     // a phone or a background tab throttles the timer - catch up as soon as the page is seen again
     document.addEventListener('visibilitychange', this.onVisible);
   }
 
   stop(): void {
-    if (this.timer) clearInterval(this.timer);
+    if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    this.nextRefreshAt.set(null);
     this.started = false;
     document.removeEventListener('visibilitychange', this.onVisible);
   }
 
   private readonly onVisible = () => {
-    if (document.visibilityState === 'visible' && Date.now() - this.refTime() > 15_000) void this.refresh(false);
+    if (document.visibilityState === 'visible' && Date.now() - this.refTime() > 15_000) void this.tick();
   };
+
+  /**
+   * A change was made from the dashboard: refresh every {@link FAST_SECONDS} seconds for the
+   * next {@link FAST_MINUTES} minutes, starting with the next tick, then slow down again.
+   */
+  boost(): void {
+    this.fastUntil.set(Date.now() + FAST_MINUTES * 60_000);
+    if (this.started) this.schedule();
+  }
+
+  /** Refreshes at once and starts the wait for the next one anew. */
+  refreshNow(): Promise<void> {
+    return this.tick();
+  }
+
+  /** The automatic refresh, then the next one. */
+  private async tick(): Promise<void> {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    try {
+      await this.refresh(false);
+    } finally {
+      if (this.started) this.schedule();
+    }
+  }
+
+  private schedule(): void {
+    if (this.timer) clearTimeout(this.timer);
+    const fast = Date.now() < this.fastUntil();
+    const seconds = fast ? FAST_SECONDS : Math.max(FAST_SECONDS, this.config()?.refreshSeconds ?? 60);
+    // a boost does not postpone a refresh that is already closer
+    const due = Math.min(Date.now() + seconds * 1000, fast ? (this.nextRefreshAt() ?? Infinity) : Infinity);
+    this.interval.set(seconds);
+    this.nextRefreshAt.set(due);
+    this.timer = setTimeout(() => void this.tick(), Math.max(0, due - Date.now()));
+  }
 
   /**
    * Reloads the present and every chart showing today or later; with `all`, past days too.
@@ -148,7 +198,7 @@ export class DashboardStore {
     const request = ++this.requests.top;
     try {
       const [overview, selling, charging] = await Promise.all([
-        this.api.overview(),
+        this.api.overview(Date.now() < this.fastUntil() ? FAST_SECONDS : undefined),
         this.api.selling(this.currentDay()),
         this.api.charging(this.currentDay()),
       ]);

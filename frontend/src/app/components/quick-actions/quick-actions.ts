@@ -2,7 +2,6 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../core/api.service';
 import { DashboardStore } from '../../core/dashboard.store';
-import { ToastService } from '../../core/toast';
 import { OperationService } from '../../core/operations';
 import { dayOf, MODE_LABELS, origin, shortDay, time } from '../../core/format';
 import { Accepted, WorkMode } from '../../core/models';
@@ -144,7 +143,6 @@ export class QuickActions {
   /** Which button's action runs now. */
   protected readonly pending = signal<string | null>(null);
   protected readonly busy = computed(() => this.pending() !== null || this.ops.running());
-  private readonly toast = inject(ToastService);
 
   protected readonly persistent = computed(() => this.store.overview()?.mode.persistent ?? null);
   protected readonly windowMode = computed(() => this.store.overview()?.mode.window?.mode ?? null);
@@ -186,11 +184,9 @@ export class QuickActions {
   private async act(key: string, title: string, start: () => Promise<Accepted>): Promise<void> {
     this.pending.set(key);
     try {
-      const done = await this.ops.run(title, start);
-      if (done?.state === 'DONE') this.toast.success(`${title}: ${done.message ?? 'hotovo'}`);
-      else if (done) this.toast.error(`${title}: ${done.message ?? 'nepodařilo se'}`);
-    } catch (e) {
-      this.toast.error((e as Error).message);
+      await this.ops.run(title, start);
+    } catch {
+      // the operation service has said so in a toast
     } finally {
       this.pending.set(null);
     }

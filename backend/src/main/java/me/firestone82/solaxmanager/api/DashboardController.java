@@ -204,7 +204,9 @@ public class DashboardController {
      * @param at  a past moment to show the dashboard as it was then
      */
     @GetMapping("/overview")
-    public OverviewDto overview(@RequestParam(required = false) LocalDate day, @RequestParam(required = false) Instant at) {
+    /** @param maxAge how old the inverter reading may be, seconds (at least 5); the configured cache otherwise */
+    public OverviewDto overview(@RequestParam(required = false) LocalDate day, @RequestParam(required = false) Instant at,
+                                @RequestParam(required = false) Integer maxAge) {
         Instant now = clock.instant();
         if (day != null && day.isBefore(LocalDate.now(clock))) {
             Instant start = day.atStartOfDay(clock.getZone()).toInstant();
@@ -217,7 +219,7 @@ public class DashboardController {
         LocalDate today = LocalDate.now(clock);
 
         // the last reading at once - a fresh one takes seconds and is read in the background
-        InverterSnapshot snapshot = inverter.latest();
+        InverterSnapshot snapshot = maxAge == null ? inverter.latest() : inverter.latest(Duration.ofSeconds(Math.max(5, maxAge)));
         Optional<PriceSlot> current = prices.at(now);
         Optional<PriceSlot> next = current.flatMap(slot -> prices.at(slot.end()));
 

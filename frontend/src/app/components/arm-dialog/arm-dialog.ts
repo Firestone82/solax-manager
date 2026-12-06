@@ -14,7 +14,7 @@ import { zonedToIso } from '../../core/zoned';
   selector: 'app-arm-dialog',
   imports: [FormsModule],
   template: `
-    <dialog #dialog (close)="message.set(null)">
+    <dialog #dialog>
       <form method="dialog" (submit)="$event.preventDefault(); submit()">
         <header>
           <h2>{{ title() }}</h2>
@@ -69,9 +69,6 @@ import { zonedToIso } from '../../core/zoned';
         }
 
         <p class="hint">{{ hint() }}</p>
-        @if (message(); as m) {
-          <p class="message" [class.error]="m.error" role="status">{{ m.text }}</p>
-        }
 
         <footer>
           <button type="button" class="btn" (click)="close()">Zrušit</button>
@@ -94,8 +91,6 @@ import { zonedToIso } from '../../core/zoned';
     input[type='datetime-local'] { min-height: 2.5rem; padding: 0.35rem 0.6rem; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface-sunk); }
     .suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; font-size: var(--step--1); color: var(--ink-soft); }
     .hint { font-size: var(--step--1); color: var(--muted); }
-    .message { font-size: var(--step--1); font-weight: 600; color: var(--success); }
-    .message.error { color: var(--danger); }
     footer { display: flex; justify-content: flex-end; gap: 0.5rem; }
   `,
 })
@@ -112,7 +107,6 @@ export class ArmDialog {
   protected readonly replacing = signal(false);
   /** The action running now: finding a window or saving the plan. */
   protected readonly busy = signal<'suggest' | 'submit' | null>(null);
-  protected readonly message = signal<{ text: string; error: boolean } | null>(null);
   protected readonly suggestion = signal<string | null>(null);
 
   protected readonly durations = [
@@ -184,7 +178,7 @@ export class ArmDialog {
       this.to = localInput(new Date(s.end));
       this.suggestion.set(`${time(s.start)}–${time(s.end)}, ${num2(s.kwh)} kWh, průměr ${num2(s.averagePrice)} Kč/kWh, asi ${money(s.cost)}`);
     } catch (e) {
-      this.message.set({ text: (e as Error).message, error: true });
+      this.toast.error('Nejlevnější okno se nepodařilo najít', (e as Error).message);
     } finally {
       this.busy.set(null);
     }
@@ -198,11 +192,12 @@ export class ArmDialog {
       const plan = this.kind() === 'buy'
         ? await this.api.armCharging({ ...times, power: this.power, targetSoc: this.targetSoc || null })
         : await this.api.armSelling({ ...times, power: this.power, stopSoc: this.stopSoc || null });
-      this.toast.success(`${this.kind() === 'buy' ? 'Nákup' : 'Prodej'} naplánován na ${time(plan.start)}–${time(plan.end)}.`);
+      this.toast.success(`${this.kind() === 'buy' ? 'Nákup' : 'Prodej'} naplánován`, `Okno ${time(plan.start)}–${time(plan.end)}`);
       this.close();
+      this.store.boost();
       await this.store.refresh();
     } catch (e) {
-      this.message.set({ text: (e as Error).message, error: true });
+      this.toast.error(`${this.kind() === 'buy' ? 'Nákup' : 'Prodej'} se nepodařilo naplánovat`, (e as Error).message);
     } finally {
       this.busy.set(null);
     }

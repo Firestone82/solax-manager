@@ -189,9 +189,10 @@ export class ModulesPage implements OnInit {
       const updated = await this.api.toggleModule(module.id, enabled);
       this.modules.update((list) => list.map((m) => (m.id === updated.id ? updated : m)));
       this.error.set(null);
-      this.toast.success(`${updated.name}: ${updated.enabled ? 'zapnuto' : 'vypnuto'}.`);
+      this.toast.success(`${updated.name} ${updated.enabled ? 'zapnut' : 'vypnut'}`,
+        updated.enabled ? 'Modul znovu rozhoduje podle svých pravidel.' : 'Modul do střídače nezasahuje, dokud ho zase nezapneš.');
     } catch (e) {
-      this.toast.error((e as Error).message);
+      this.toast.error('Modul se nepodařilo přepnout', (e as Error).message);
     } finally {
       this.busy.set(null);
     }

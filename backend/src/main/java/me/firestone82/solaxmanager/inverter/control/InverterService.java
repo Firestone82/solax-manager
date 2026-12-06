@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
@@ -83,12 +84,20 @@ public class InverterService {
      * anything was read, waits for the inverter.
      */
     public InverterSnapshot latest() {
+        return latest(properties.snapshotCache());
+    }
+
+    /**
+     * The same, with a reading older than {@code maxAge} refreshed in the background - shorter
+     * than {@code snapshot-cache} while someone watches a change take effect.
+     */
+    public InverterSnapshot latest(Duration maxAge) {
         InverterSnapshot last = cached;
         if (last == null) {
             return snapshot();
         }
 
-        if (!clock.instant().isBefore(cachedAt.plus(properties.snapshotCache())) && refreshing.compareAndSet(false, true)) {
+        if (!clock.instant().isBefore(cachedAt.plus(maxAge)) && refreshing.compareAndSet(false, true)) {
             Thread.ofVirtual().name("snapshot-refresh").start(() -> {
                 try {
                     refresh();

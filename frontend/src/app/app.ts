@@ -1,4 +1,4 @@
-import { Component, computed, inject, OnDestroy, OnInit } from '@angular/core';
+import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { ProgressDialog } from './components/progress-dialog/progress-dialog';
 import { Toaster } from './components/toaster/toaster';
@@ -43,6 +43,17 @@ import { ThemeService } from './core/theme';
               <i aria-hidden="true"></i><span>{{ s.text }}</span>
             </span>
           }
+          @if (countdown(); as c) {
+            <button type="button" class="next" [class.fast]="c.fast" (click)="refreshNow()"
+                    [title]="(c.fast ? 'Po změně se obnovuje každých ' + c.interval + ' s. ' : 'Obnovuje se každých ' + c.interval + ' s. ') + 'Kliknutím obnovíš hned.'"
+                    [attr.aria-label]="'Další obnovení za ' + c.seconds + ' s, kliknutím obnovíš hned'">
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <circle class="track" cx="10" cy="10" r="8" />
+                <circle class="done" cx="10" cy="10" r="8" pathLength="100" [attr.stroke-dasharray]="c.progress + ' 100'" />
+              </svg>
+              <span>{{ c.seconds }} s</span>
+            </button>
+          }
           <button type="button" class="theme" (click)="theme.toggle()"
                   [attr.aria-label]="theme.theme() === 'dark' ? 'Přepnout na světlý motiv' : 'Přepnout na tmavý motiv'"
                   [title]="theme.theme() === 'dark' ? 'Světlý motiv' : 'Tmavý motiv'">
@@ -78,11 +89,31 @@ export class App implements OnInit, OnDestroy {
     return { text: `Živě ${clock(updated.getTime())}`, down: false, title: 'Poslední aktualizace dat' };
   });
 
+  /** Ticks every second for the countdown. */
+  private readonly now = signal(Date.now());
+  private ticker: ReturnType<typeof setInterval> | null = null;
+
+  /** Time to the next automatic refresh, and how much of the wait is behind. */
+  protected readonly countdown = computed(() => {
+    const next = this.store.nextRefreshAt();
+    if (next == null || this.store.error()) return null;
+    const interval = this.store.interval();
+    const seconds = Math.max(0, Math.ceil((next - this.now()) / 1000));
+    const progress = Math.round(Math.min(100, Math.max(0, (1 - seconds / interval) * 100)));
+    return { seconds, interval, progress, fast: interval < (this.store.config()?.refreshSeconds ?? 60) };
+  });
+
   ngOnInit(): void {
     this.store.start();
+    this.ticker = setInterval(() => this.now.set(Date.now()), 1000);
   }
 
   ngOnDestroy(): void {
     this.store.stop();
+    if (this.ticker) clearInterval(this.ticker);
+  }
+
+  protected refreshNow(): void {
+    void this.store.refreshNow();
   }
 }
