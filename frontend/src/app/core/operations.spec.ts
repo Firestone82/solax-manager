@@ -13,7 +13,7 @@ describe('OperationService', () => {
     const running = op('RUNNING', [{ text: 'Ukončuji dálkové řízení přes SolaX Cloud', state: 'RUNNING', at: '' }]);
     const done = op('DONE', [{ text: 'Ukončuji dálkové řízení přes SolaX Cloud', state: 'DONE', at: '' }], 'prodej zrušen a ukončen');
     const api = { operation: vi.fn().mockResolvedValueOnce(running).mockResolvedValueOnce(done) };
-    const store = { refresh: vi.fn().mockResolvedValue(undefined) };
+    const store = { refresh: vi.fn().mockResolvedValue(undefined), boost: vi.fn() };
     TestBed.configureTestingModule({ providers: [{ provide: ApiService, useValue: api }, { provide: DashboardStore, useValue: store }] });
     const ops = TestBed.inject(OperationService);
 
@@ -32,7 +32,7 @@ describe('OperationService', () => {
 
   it('shows a refused request as a failed action', async () => {
     TestBed.configureTestingModule({
-      providers: [{ provide: ApiService, useValue: { operation: vi.fn() } }, { provide: DashboardStore, useValue: { refresh: vi.fn() } }],
+      providers: [{ provide: ApiService, useValue: { operation: vi.fn() } }, { provide: DashboardStore, useValue: { refresh: vi.fn(), boost: vi.fn() } }],
     });
     const ops = TestBed.inject(OperationService);
 

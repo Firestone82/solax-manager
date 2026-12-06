@@ -119,6 +119,67 @@ nav a:focus-visible,
   background: var(--success);
 }
 
+/* Time to the next refresh: a ring filling up, faster for a while after a change. */
+.next {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 2.3rem;
+  padding: 0 0.4rem;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--muted);
+  font-size: var(--step--1);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.next:hover {
+  color: var(--ink);
+  background: var(--surface-sunk);
+}
+
+.next span {
+  min-width: 2.4em;
+  text-align: left;
+}
+
+.next svg {
+  width: 1rem;
+  height: 1rem;
+  transform: rotate(-90deg);
+}
+
+.next circle {
+  fill: none;
+  stroke-width: 2.5;
+}
+
+.next .track {
+  stroke: var(--line);
+}
+
+.next .done {
+  stroke: var(--muted);
+  transition: stroke-dasharray 1s linear;
+}
+
+.next.fast {
+  color: var(--accent);
+}
+
+.next.fast .done {
+  stroke: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .next .done {
+    transition: none;
+  }
+}
+
 /* A soft ring that keeps spreading from the dot while the data is live. */
 .status i::after {
   content: '';

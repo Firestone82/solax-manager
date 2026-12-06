@@ -200,6 +200,7 @@ export class ArmDialog {
         : await this.api.armSelling({ ...times, power: this.power, stopSoc: this.stopSoc || null });
       this.toast.success(`${this.kind() === 'buy' ? 'Nákup' : 'Prodej'} naplánován na ${time(plan.start)}–${time(plan.end)}.`);
       this.close();
+      this.store.boost();
       await this.store.refresh();
     } catch (e) {
       this.message.set({ text: (e as Error).message, error: true });

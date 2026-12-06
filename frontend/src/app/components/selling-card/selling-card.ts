@@ -150,6 +150,7 @@ export class SellingCard {
     this.pending.set(key);
     try {
       this.toast.success(await action());
+      this.store.boost();
       await this.store.refresh();
     } catch (e) {
       this.toast.error((e as Error).message);

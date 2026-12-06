@@ -29,6 +29,7 @@ export class OperationService {
    */
   async run(title: string, start: () => Promise<Accepted>): Promise<Operation | null> {
     this.hidden.set(false);
+    this.store.boost();
     this.current.set({ id: '', title, startedAt: new Date().toISOString(), finishedAt: null, state: 'RUNNING', message: null,
       steps: [{ text: 'Odesílám požadavek na server', state: 'RUNNING', at: new Date().toISOString() }] });
 
