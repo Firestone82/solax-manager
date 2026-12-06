@@ -96,11 +96,15 @@ export class App implements OnInit, OnDestroy {
   /** Time to the next automatic refresh, and how much of the wait is behind. */
   protected readonly countdown = computed(() => {
     const next = this.store.nextRefreshAt();
-    if (next == null || this.store.error()) return null;
+    if (this.store.error() || !this.store.lastUpdate()) return null;
     const interval = this.store.interval();
-    const seconds = Math.max(0, Math.ceil((next - this.now()) / 1000));
+    const fast = interval < (this.store.config()?.refreshSeconds ?? 60);
+    // refreshing right now
+    if (next == null) return { seconds: 0, interval, progress: 100, fast };
+    // the ticker may lag behind the schedule by up to a second - never show more than the period
+    const seconds = Math.min(interval, Math.max(0, Math.ceil((next - this.now()) / 1000)));
     const progress = Math.round(Math.min(100, Math.max(0, (1 - seconds / interval) * 100)));
-    return { seconds, interval, progress, fast: interval < (this.store.config()?.refreshSeconds ?? 60) };
+    return { seconds, interval, progress, fast };
   });
 
   ngOnInit(): void {
