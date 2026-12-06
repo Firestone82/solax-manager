@@ -2,6 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { ApiService } from '../../core/api.service';
 import { DashboardStore } from '../../core/dashboard.store';
+import { ToastService } from '../../core/toast';
 import { time } from '../../core/format';
 import { ControlInfo, Fact, InfoTable, ModuleInfo } from '../../core/models';
 
@@ -151,6 +152,7 @@ import { ControlInfo, Fact, InfoTable, ModuleInfo } from '../../core/models';
 export class ModulesPage implements OnInit {
   private readonly api = inject(ApiService);
   private readonly store = inject(DashboardStore);
+  private readonly toast = inject(ToastService);
 
   protected readonly modules = signal<ModuleInfo[]>([]);
   protected readonly control = signal<ControlInfo | null>(null);
@@ -187,8 +189,9 @@ export class ModulesPage implements OnInit {
       const updated = await this.api.toggleModule(module.id, enabled);
       this.modules.update((list) => list.map((m) => (m.id === updated.id ? updated : m)));
       this.error.set(null);
+      this.toast.success(`${updated.name}: ${updated.enabled ? 'zapnuto' : 'vypnuto'}.`);
     } catch (e) {
-      this.error.set((e as Error).message);
+      this.toast.error((e as Error).message);
     } finally {
       this.busy.set(null);
     }

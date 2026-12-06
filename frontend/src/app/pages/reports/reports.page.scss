@@ -59,7 +59,6 @@ code {
 }
 
 .running,
-.notice,
 .error {
   margin: 0 0 1rem;
   padding: 0.6rem 0.8rem;
@@ -96,11 +95,6 @@ code {
   .running i {
     animation: none;
   }
-}
-
-.notice {
-  background: var(--success-soft);
-  color: var(--success);
 }
 
 .error {

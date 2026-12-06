@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../core/api.service';
 import { DashboardStore } from '../../core/dashboard.store';
+import { ToastService } from '../../core/toast';
 import { OperationService } from '../../core/operations';
 import { dayOf, MODE_LABELS, origin, shortDay, time } from '../../core/format';
 import { Accepted, WorkMode } from '../../core/models';
@@ -80,9 +81,6 @@ import { Accepted, WorkMode } from '../../core/models';
     @if (!store.config()?.allowControl && store.config()) {
       <p class="note">Ovládání z nástěnky je vypnuté v konfiguraci (dashboard.allow-control).</p>
     }
-    @if (message(); as m) {
-      <p class="message" [class.error]="m.error" role="status">{{ m.text }}</p>
-    }
 
   `,
   styles: `
@@ -123,8 +121,6 @@ import { Accepted, WorkMode } from '../../core/models';
     .state i { width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--mode); flex-shrink: 0;
       box-shadow: 0 0 0 3px color-mix(in srgb, var(--mode) 25%, transparent); }
     .since { color: var(--muted); font-size: var(--step--1); margin-left: 0.35rem; }
-    .message { font-size: var(--step--1); font-weight: 600; color: var(--success); }
-    .message.error { color: var(--danger); }
   `,
 })
 export class QuickActions {
@@ -148,7 +144,7 @@ export class QuickActions {
   /** Which button's action runs now. */
   protected readonly pending = signal<string | null>(null);
   protected readonly busy = computed(() => this.pending() !== null || this.ops.running());
-  protected readonly message = signal<{ text: string; error: boolean } | null>(null);
+  private readonly toast = inject(ToastService);
 
   protected readonly persistent = computed(() => this.store.overview()?.mode.persistent ?? null);
   protected readonly windowMode = computed(() => this.store.overview()?.mode.window?.mode ?? null);
@@ -189,12 +185,12 @@ export class QuickActions {
   /** Runs the action with the progress dialog; the button spins until it ends. */
   private async act(key: string, title: string, start: () => Promise<Accepted>): Promise<void> {
     this.pending.set(key);
-    this.message.set(null);
     try {
       const done = await this.ops.run(title, start);
-      if (done) this.message.set({ text: done.message ?? title, error: done.state !== 'DONE' });
+      if (done?.state === 'DONE') this.toast.success(`${title}: ${done.message ?? 'hotovo'}`);
+      else if (done) this.toast.error(`${title}: ${done.message ?? 'nepodařilo se'}`);
     } catch (e) {
-      this.message.set({ text: (e as Error).message, error: true });
+      this.toast.error((e as Error).message);
     } finally {
       this.pending.set(null);
     }

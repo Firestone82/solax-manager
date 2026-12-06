@@ -1,7 +1,8 @@
-import { Component, ElementRef, inject, input, output, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, inject, input, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../core/api.service';
 import { DashboardStore } from '../../core/dashboard.store';
+import { ToastService } from '../../core/toast';
 import { getZone, money, num2, time } from '../../core/format';
 import { zonedToIso } from '../../core/zoned';
 
@@ -100,12 +101,12 @@ import { zonedToIso } from '../../core/zoned';
 })
 export class ArmDialog {
   private readonly api = inject(ApiService);
+  private readonly toast = inject(ToastService);
   protected readonly store = inject(DashboardStore);
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
 
   /** sell = battery to the grid, buy = grid into the battery */
   readonly kind = input<'sell' | 'buy'>('sell');
-  readonly armed = output<string>();
 
   protected readonly mode = signal<'window' | 'now'>('window');
   protected readonly replacing = signal(false);
@@ -197,7 +198,7 @@ export class ArmDialog {
       const plan = this.kind() === 'buy'
         ? await this.api.armCharging({ ...times, power: this.power, targetSoc: this.targetSoc || null })
         : await this.api.armSelling({ ...times, power: this.power, stopSoc: this.stopSoc || null });
-      this.armed.emit(`${this.kind() === 'buy' ? 'Nákup' : 'Prodej'} naplánován na ${time(plan.start)}–${time(plan.end)}.`);
+      this.toast.success(`${this.kind() === 'buy' ? 'Nákup' : 'Prodej'} naplánován na ${time(plan.start)}–${time(plan.end)}.`);
       this.close();
       await this.store.refresh();
     } catch (e) {

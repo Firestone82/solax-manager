@@ -1,6 +1,7 @@
 import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { ApiService } from '../../core/api.service';
 import { DashboardStore } from '../../core/dashboard.store';
+import { ToastService } from '../../core/toast';
 import { OperationService } from '../../core/operations';
 import { money, num2, power, time } from '../../core/format';
 import { ArmDialog } from '../arm-dialog/arm-dialog';
@@ -47,11 +48,7 @@ const STATE_LABEL: Record<string, string> = {
           <button type="button" class="btn primary" [disabled]="!store.controllable()" (click)="openDialog(false)">Naplánovat nákup</button>
         }
     </div>
-    @if (message(); as m) {
-      <p class="message" [class.error]="m.error" role="status">{{ m.text }}</p>
-    }
-
-    <app-arm-dialog kind="buy" (armed)="message.set({ text: $event, error: false })" />
+    <app-arm-dialog kind="buy" />
   `,
   styles: `
     :host { display: flex; flex-direction: column; gap: 0.9rem; height: 100%; container-type: inline-size; }
@@ -71,8 +68,6 @@ const STATE_LABEL: Record<string, string> = {
     dd { margin: 0; }
     .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
     .pill.buy { background: color-mix(in srgb, var(--charge) 18%, transparent); color: var(--charge); }
-    .message { font-size: var(--step--1); font-weight: 600; color: var(--success); }
-    .message.error { color: var(--danger); }
     @media (max-width: 480px) { .facts div { grid-template-columns: 1fr; gap: 0; } .big { font-size: 1.1rem; } }
   `,
 })
@@ -84,7 +79,7 @@ export class ChargingCard {
   private readonly ops = inject(OperationService);
   protected readonly cancelling = signal(false);
   protected readonly busy = computed(() => this.cancelling() || this.ops.running());
-  protected readonly message = signal<{ text: string; error: boolean } | null>(null);
+  private readonly toast = inject(ToastService);
 
   private readonly plan = computed(() => this.store.charging()?.current ?? null);
   protected readonly open = computed(() => this.plan()?.state === 'ARMED' || this.plan()?.state === 'RUNNING');
@@ -142,9 +137,10 @@ export class ChargingCard {
     try {
       const done = await this.ops.run('Zrušení nákupu', () => this.api.cancelCharging());
       const text = done?.message ? `${done.message[0].toUpperCase()}${done.message.slice(1)}.` : 'Nákup zrušen.';
-      this.message.set({ text, error: !!done && done.state !== 'DONE' });
+      if (done && done.state !== 'DONE') this.toast.error(text);
+      else this.toast.success(text);
     } catch (e) {
-      this.message.set({ text: (e as Error).message, error: true });
+      this.toast.error((e as Error).message);
     } finally {
       this.cancelling.set(false);
     }

@@ -7,6 +7,7 @@ import { Legend } from '../../components/legend/legend';
 import { Split, SplitPart } from '../../components/split/split';
 import { ApiService } from '../../core/api.service';
 import { DashboardStore } from '../../core/dashboard.store';
+import { ToastService } from '../../core/toast';
 import { dayLabel, kwh, money, monthLabel, num1, percent, shortDay, stamp } from '../../core/format';
 import { hiddenSeries, LegendItem } from '../../core/legend';
 import { ReportDetail, ReportMonth, ReportRun, Reports, ReportStep, SummaryRow } from '../../core/models';
@@ -189,7 +190,7 @@ export class ReportsPage implements OnInit, OnDestroy {
 
   protected readonly data = signal<Reports | null>(null);
   protected readonly error = signal<string | null>(null);
-  protected readonly notice = signal<string | null>(null);
+  private readonly toast = inject(ToastService);
 
   protected readonly query = signal('');
   protected readonly currentYear = new Date().getFullYear();
@@ -243,7 +244,8 @@ export class ReportsPage implements OnInit, OnDestroy {
       const running = !!data.running;
       if (this.wasRunning && !running) {
         const last = data.runs[0];
-        if (last?.status === 'OK') this.notice.set(`Report za ${monthLabel(last.month)} je hotový.`);
+        if (last?.status === 'OK') this.toast.success(`Report za ${monthLabel(last.month)} je hotový.`);
+        else if (last?.status === 'FAILED') this.toast.error(`Report za ${monthLabel(last.month)} se nepodařil – podrobnosti v posledních bězích.`);
         if (last && this.selected() === last.month) void this.loadDetail(last.month);
       }
       this.wasRunning = running;
@@ -443,13 +445,13 @@ export class ReportsPage implements OnInit, OnDestroy {
   protected async run(month: string, email: boolean): Promise<void> {
     this.confirming.set(false);
     this.starting.set(true);
-    this.notice.set(null);
     try {
       await this.api.runReport(month, email);
+      this.toast.info(`Zpracovávám report za ${monthLabel(month)}${email ? ' a pošlu ho e-mailem' : ''} – stahují se data z portálů.`);
       this.wasRunning = true;
       await this.load();
     } catch (e) {
-      this.error.set((e as Error).message);
+      this.toast.error((e as Error).message);
     } finally {
       this.starting.set(false);
     }

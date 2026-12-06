@@ -26,9 +26,6 @@
   @if (running(); as r) {
     <p class="running" role="status"><i aria-hidden="true"></i>Dělá se report za {{ fmt.monthLabel(r.month) }} – stahují se data z portálů, může to trvat několik minut.</p>
   }
-  @if (notice(); as n) {
-    <p class="notice" role="status">{{ n }}</p>
-  }
   @if (error(); as e) {
     <p class="error" role="alert">{{ e }}</p>
   }
