@@ -132,28 +132,26 @@ export class SellingCard {
   );
 
   protected async cancel(): Promise<void> {
-    await this.act('cancel', async () => {
-      const done = await this.ops.run('Zrušení prodeje', () => this.api.cancelSelling());
-      if (done && done.state !== 'DONE') throw new Error(done.message ?? 'Prodej se nepodařilo zrušit.');
-      return done?.message ? `${done.message[0].toUpperCase()}${done.message.slice(1)}.` : 'Plán prodeje zrušen.';
-    });
+    this.pending.set('cancel');
+    try {
+      await this.ops.run('Zrušení prodeje', () => this.api.cancelSelling());
+    } catch {
+      // the operation service has said so in a toast
+    } finally {
+      this.pending.set(null);
+    }
   }
 
   protected async replan(): Promise<void> {
-    await this.act('replan', async () => {
-      const plan = await this.api.replanSelling();
-      return plan.state === 'REJECTED' ? `Nové okno nevzniklo: ${plan.reason}.` : `Naplánováno ${time(plan.start)}–${time(plan.end)}.`;
-    });
-  }
-
-  private async act(key: string, action: () => Promise<string>): Promise<void> {
-    this.pending.set(key);
+    this.pending.set('replan');
     try {
-      this.toast.success(await action());
+      const plan = await this.api.replanSelling();
+      if (plan.state === 'REJECTED') this.toast.warning('Nové okno nevzniklo', plan.reason ?? undefined);
+      else this.toast.success('Prodej naplánován znovu', `Okno ${time(plan.start)}–${time(plan.end)}`);
       this.store.boost();
       await this.store.refresh();
     } catch (e) {
-      this.toast.error((e as Error).message);
+      this.toast.error('Přeplánování se nepodařilo', (e as Error).message);
     } finally {
       this.pending.set(null);
     }

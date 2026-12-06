@@ -3,6 +3,7 @@ import { ApiService } from './api.service';
 import { DashboardStore } from './dashboard.store';
 import { Operation } from './models';
 import { OperationService } from './operations';
+import { ToastService } from './toast';
 
 function op(state: Operation['state'], steps: Operation['steps'], message: string | null = null): Operation {
   return { id: 'op-1', title: 'Zrušení prodeje', startedAt: '2026-12-05T11:00:00Z', finishedAt: null, state, message, steps };
@@ -24,7 +25,10 @@ describe('OperationService', () => {
 
     const finished = await result;
     expect(finished?.state).toBe('DONE');
-    expect(ops.current()?.message).toBe('prodej zrušen a ukončen');
+    // the dialog closes by itself, the result comes as a toast
+    expect(ops.current()).toBeNull();
+    const toast = TestBed.inject(ToastService).toasts()[0];
+    expect(toast).toMatchObject({ kind: 'success', title: 'Zrušení prodeje', message: 'Prodej zrušen a ukončen.' });
     expect(api.operation).toHaveBeenCalledTimes(2);
     expect(store.refresh).toHaveBeenCalled();
     expect(ops.running()).toBe(false);
@@ -37,7 +41,7 @@ describe('OperationService', () => {
     const ops = TestBed.inject(OperationService);
 
     await expect(ops.run('Trvalý režim → Záloha', () => Promise.reject(new Error('Ovládání je vypnuté')))).rejects.toThrow();
-    expect(ops.current()?.state).toBe('FAILED');
-    expect(ops.current()?.message).toBe('Ovládání je vypnuté');
+    expect(ops.current()).toBeNull();
+    expect(TestBed.inject(ToastService).toasts()[0]).toMatchObject({ kind: 'error', message: 'Ovládání je vypnuté.' });
   });
 });

@@ -1,7 +1,6 @@
 import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { ApiService } from '../../core/api.service';
 import { DashboardStore } from '../../core/dashboard.store';
-import { ToastService } from '../../core/toast';
 import { OperationService } from '../../core/operations';
 import { money, num2, power, time } from '../../core/format';
 import { ArmDialog } from '../arm-dialog/arm-dialog';
@@ -79,7 +78,6 @@ export class ChargingCard {
   private readonly ops = inject(OperationService);
   protected readonly cancelling = signal(false);
   protected readonly busy = computed(() => this.cancelling() || this.ops.running());
-  private readonly toast = inject(ToastService);
 
   private readonly plan = computed(() => this.store.charging()?.current ?? null);
   protected readonly open = computed(() => this.plan()?.state === 'ARMED' || this.plan()?.state === 'RUNNING');
@@ -135,12 +133,9 @@ export class ChargingCard {
   protected async cancel(): Promise<void> {
     this.cancelling.set(true);
     try {
-      const done = await this.ops.run('Zrušení nákupu', () => this.api.cancelCharging());
-      const text = done?.message ? `${done.message[0].toUpperCase()}${done.message.slice(1)}.` : 'Nákup zrušen.';
-      if (done && done.state !== 'DONE') this.toast.error(text);
-      else this.toast.success(text);
-    } catch (e) {
-      this.toast.error((e as Error).message);
+      await this.ops.run('Zrušení nákupu', () => this.api.cancelCharging());
+    } catch {
+      // the operation service has said so in a toast
     } finally {
       this.cancelling.set(false);
     }
