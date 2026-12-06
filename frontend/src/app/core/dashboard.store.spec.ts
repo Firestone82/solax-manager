@@ -23,6 +23,15 @@ describe('DashboardStore refresh pace', () => {
     refresh.mockClear();
     await vi.advanceTimersByTimeAsync(FAST_SECONDS * 1000);
     expect(refresh).toHaveBeenCalledTimes(1);
+    // the next one is a whole period away, not due at once again
+    expect(store.nextRefreshAt()! - Date.now()).toBe(FAST_SECONDS * 1000);
+
+    // another change while fast does not push the refresh already due further away
+    await vi.advanceTimersByTimeAsync(5000);
+    store.boost();
+    expect(store.nextRefreshAt()! - Date.now()).toBe((FAST_SECONDS - 5) * 1000);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(refresh).toHaveBeenCalledTimes(3);
 
     // after the fast minutes it is back to a minute
     await vi.advanceTimersByTimeAsync(FAST_MINUTES * 60_000);

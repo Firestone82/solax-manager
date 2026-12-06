@@ -12,7 +12,7 @@ import { ActionEntry, AppConfig, ChargingState, Overview, Plan, Prices, SellingS
  * the planned actions and the activity together.
  */
 /** Refresh period after a change made from the dashboard, seconds. */
-export const FAST_SECONDS = 10;
+export const FAST_SECONDS = 15;
 /** How long the faster refresh lasts after the last change, minutes. */
 export const FAST_MINUTES = 3;
 
@@ -120,6 +120,8 @@ export class DashboardStore {
   private async tick(): Promise<void> {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    // the refresh due now is happening - it must not be taken for the next one
+    this.nextRefreshAt.set(null);
     try {
       await this.refresh(false);
     } finally {
@@ -131,8 +133,10 @@ export class DashboardStore {
     if (this.timer) clearTimeout(this.timer);
     const fast = Date.now() < this.fastUntil();
     const seconds = fast ? FAST_SECONDS : Math.max(FAST_SECONDS, this.config()?.refreshSeconds ?? 60);
-    // a boost does not postpone a refresh that is already closer
-    const due = Math.min(Date.now() + seconds * 1000, fast ? (this.nextRefreshAt() ?? Infinity) : Infinity);
+    // a boost does not postpone a refresh that is already closer (one still ahead, not the one just done)
+    const pending = this.nextRefreshAt();
+    const closer = fast && pending != null && pending > Date.now() ? pending : Infinity;
+    const due = Math.min(Date.now() + seconds * 1000, closer);
     this.interval.set(seconds);
     this.nextRefreshAt.set(due);
     this.timer = setTimeout(() => void this.tick(), Math.max(0, due - Date.now()));
