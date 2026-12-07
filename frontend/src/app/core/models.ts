@@ -165,6 +165,10 @@ export interface Prices {
   sellFrom: string;
   sellTo: string;
   sellMinPrice: number;
+  /** The morning sale (after a night charge from the grid); null when it is off. */
+  morningSellFrom: string | null;
+  morningSellTo: string | null;
+  morningSellMinPrice: number | null;
   exportCloseBelow: number;
   exportOpenAt: number;
   exportFrom: string;

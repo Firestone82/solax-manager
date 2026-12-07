@@ -28,6 +28,7 @@ public class SellingPlanRepository {
             rs.getObject("expected_kwh") == null ? null : rs.getDouble("expected_kwh"),
             rs.getObject("expected_revenue") == null ? null : rs.getDouble("expected_revenue"),
             rs.getInt("manual") == 1,
+            SellingPlan.Kind.valueOf(rs.getString("kind")),
             SellingPlan.State.valueOf(rs.getString("state")),
             rs.getString("reason"),
             Instant.ofEpochMilli(rs.getLong("created_at")),
@@ -51,15 +52,23 @@ public class SellingPlanRepository {
     public SellingPlan insert(LocalDate day, Instant start, Instant end, Instant peakAt, Double peakPrice,
                               Double averagePrice, int dischargePower, Integer stopSoc, Double expectedKwh,
                               Double expectedRevenue, boolean manual, SellingPlan.State state, String reason) {
+        return insert(day, start, end, peakAt, peakPrice, averagePrice, dischargePower, stopSoc, expectedKwh, expectedRevenue,
+                manual, SellingPlan.Kind.EVENING, state, reason);
+    }
+
+    public SellingPlan insert(LocalDate day, Instant start, Instant end, Instant peakAt, Double peakPrice,
+                              Double averagePrice, int dischargePower, Integer stopSoc, Double expectedKwh,
+                              Double expectedRevenue, boolean manual, SellingPlan.Kind kind, SellingPlan.State state,
+                              String reason) {
         long now = clock.millis();
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.sql("""
                         INSERT INTO selling_plan (day, start_ts, end_ts, peak_ts, peak_price, average_price, discharge_power,
-                            stop_soc, expected_kwh, expected_revenue, manual, state, reason, created_at, updated_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                            stop_soc, expected_kwh, expected_revenue, manual, kind, state, reason, created_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                 .params(day.toString(), start.toEpochMilli(), end.toEpochMilli(),
                         peakAt == null ? null : peakAt.toEpochMilli(), peakPrice, averagePrice, dischargePower,
-                        stopSoc, expectedKwh, expectedRevenue, manual ? 1 : 0, state.name(), reason, now, now)
+                        stopSoc, expectedKwh, expectedRevenue, manual ? 1 : 0, kind.name(), state.name(), reason, now, now)
                 .update(keys);
         return findById(keys.getKey().longValue()).orElseThrow();
     }

@@ -11,6 +11,7 @@ import java.time.LocalDate;
  * @param averagePrice spot price over the window, CZK/kWh
  * @param expectedKwh  energy bought, kWh
  * @param expectedCost what that energy costs at the spot price, CZK
+ * @param origin       who planned it: {@code manual} from the dashboard, {@code selling} for a morning sale
  */
 public record ChargingPlan(
         long id,
@@ -24,6 +25,7 @@ public record ChargingPlan(
         Double expectedCost,
         State state,
         String reason,
+        String origin,
         Instant createdAt,
         Instant updatedAt
 ) {

@@ -7,6 +7,7 @@ import java.time.LocalDate;
  * A selling window, or the record that none was planned and why.
  *
  * @param stopSoc the discharge stops at this charge, %; {@code null} = at the reserve
+ * @param kind    which automatic window the plan belongs to; manual plans are {@link Kind#EVENING}
  */
 public record SellingPlan(
         long id,
@@ -21,11 +22,19 @@ public record SellingPlan(
         Double expectedKwh,
         Double expectedRevenue,
         boolean manual,
+        Kind kind,
         State state,
         String reason,
         Instant createdAt,
         Instant updatedAt
 ) {
+
+    public enum Kind {
+        /** The evening peak, sold from what the sun charged during the day. */
+        EVENING,
+        /** The morning peak, sold from what was bought from the grid at night. */
+        MORNING
+    }
 
     public enum State {
         /** Waiting for its start. */

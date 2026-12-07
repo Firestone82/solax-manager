@@ -412,7 +412,7 @@ automation:
     # 24:00 = end of the day.
     search-to: "24:00"
     # Nothing is sold unless the peak reaches this price, CZK/kWh.
-    min-price: 8.0
+    min-price: 10.0
     # Neighbouring intervals at most this far below the peak (and not below min-price)
     # join the window.
     price-tolerance: 1.5
@@ -430,6 +430,22 @@ automation:
     max-slots: 16
     # How often the battery is checked while a sale runs.
     guard-cron: "0 */2 * * * *"
+    # Morning sale: the battery is charged from the grid at night and sold into the morning
+    # peak - only on the metered supply, and only when that peak reaches min-price. The
+    # window is found the same way as the evening one; the reserve and the plateau apply too.
+    morning:
+      enabled: true
+      # After midnight, before the charge; today's prices are known since yesterday afternoon.
+      plan-cron: "0 30 0 * * *"
+      search-from: "06:00"
+      search-to: "10:00"
+      min-price: 12.0
+      charge-from: "01:00"
+      charge-to: "05:00"
+      # 4 h at 3 kW covers the battery from the reserve to full, losses included.
+      charge-power: 3000
+      # Charging stops here.
+      charge-target: 100
 
   # Defaults for manual grid charging from the dashboard.
   charging:
