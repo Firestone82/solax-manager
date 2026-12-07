@@ -189,7 +189,10 @@ export class PriceChart {
         start,
         end,
         blocked: local >= p.exportFrom && local <= p.exportTo && slot.price < p.exportCloseBelow,
-        sellable: local >= p.sellFrom && (p.sellTo === '24:00' || local < p.sellTo) && slot.price >= p.sellMinPrice,
+        sellable:
+          (local >= p.sellFrom && (p.sellTo === '24:00' || local < p.sellTo) && slot.price >= p.sellMinPrice) ||
+          (p.morningSellFrom != null && p.morningSellTo != null && p.morningSellMinPrice != null &&
+            local >= p.morningSellFrom && local < p.morningSellTo && slot.price >= p.morningSellMinPrice),
         current: start <= now && now < end,
       };
     });

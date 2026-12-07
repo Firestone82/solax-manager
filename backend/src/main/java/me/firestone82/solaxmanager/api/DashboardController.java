@@ -333,6 +333,7 @@ public class DashboardController {
     public record PricesDto(LocalDate day, List<PriceSlotDto> slots, List<SellingPlan> plans, List<ChargingPlan> charges,
                             List<RemoteSession> sessions,
                             String sellFrom, String sellTo, double sellMinPrice,
+                            String morningSellFrom, String morningSellTo, Double morningSellMinPrice,
                             double exportCloseBelow, double exportOpenAt, String exportFrom, String exportTo,
                             double secondSupplyPrice) {
     }
@@ -346,8 +347,12 @@ public class DashboardController {
         Instant dayStart = d.atStartOfDay(clock.getZone()).toInstant();
         List<RemoteSession> energy = sessions.overlapping(dayStart, d.plusDays(1).atStartOfDay(clock.getZone()).toInstant())
                 .stream().filter(session -> session.kind().isEnergy()).toList();
+        SellingProperties.Morning morning = sellingProperties.morning();
         return new PricesDto(d, slots, selling.forDay(d), charging.forDay(d), energy, sellingProperties.searchFrom(), sellingProperties.searchTo(),
-                sellingProperties.minPrice(), exportProperties.price().closeBelow(), exportProperties.price().openAt(),
+                sellingProperties.minPrice(),
+                morning.enabled() ? morning.searchFrom() : null, morning.enabled() ? morning.searchTo() : null,
+                morning.enabled() ? morning.minPrice() : null,
+                exportProperties.price().closeBelow(), exportProperties.price().openAt(),
                 exportProperties.activeFrom(), exportProperties.activeTo(), prices.secondSupplyPrice());
     }
 

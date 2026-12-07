@@ -30,7 +30,8 @@ function prices(): Prices {
       averagePrice: 3, expectedKwh: 5, expectedCost: 15, state: 'DONE', reason: null, createdAt: '', updatedAt: '',
     }],
     sessions: [],
-    sellFrom: '16:00', sellTo: '24:00', sellMinPrice: 8, exportCloseBelow: 0.5, exportOpenAt: 0.8,
+    sellFrom: '16:00', sellTo: '24:00', sellMinPrice: 8,
+    morningSellFrom: '06:00', morningSellTo: '10:00', morningSellMinPrice: 12, exportCloseBelow: 0.5, exportOpenAt: 0.8,
     exportFrom: '06:00', exportTo: '21:00', secondSupplyPrice: 0.65,
   };
 }

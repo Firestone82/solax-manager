@@ -29,7 +29,9 @@ are shown.
   ignores the price on the second supply, where it also throttles on sunny middays.
 - **Weather work mode** - picks the mode for the coming production window, BACKUP before a
   thunderstorm.
-- **Selling** - sells the battery in the most expensive evening window down to the reserve.
+- **Selling** - sells the battery in the most expensive evening window (16-24 h, peak ≥ 10 Kč/kWh)
+  down to the reserve. On the metered supply it can also sell in the morning: when the 6-10 h peak
+  reaches 12 Kč/kWh, the battery is charged from the grid 1-5 h and sold into that peak.
 
 ## Monthly report
 

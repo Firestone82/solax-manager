@@ -2,6 +2,8 @@ package me.firestone82.solaxmanager.automation.selling;
 
 import me.firestone82.solaxmanager.activity.ActionLog;
 import me.firestone82.solaxmanager.activity.ActionType;
+import me.firestone82.solaxmanager.automation.charging.ChargingPlan;
+import me.firestone82.solaxmanager.automation.charging.ChargingService;
 import me.firestone82.solaxmanager.automation.core.AbstractModule;
 import me.firestone82.solaxmanager.automation.core.ModuleStateService;
 import me.firestone82.solaxmanager.automation.core.PlannedAction;
@@ -41,6 +43,10 @@ import java.util.concurrent.ScheduledFuture;
  * Grid selling: plans the day's window once the prices are published, starts it as a remote
  * control discharge and watches the reserve while it runs. Windows can also be planned,
  * replanned or cancelled from the dashboard.
+ * <p>
+ * The morning sale is the second automatic window: planned after midnight, it looks for a peak
+ * in the morning search window and only when that reaches its own minimum price arms a grid
+ * charge for the night and the sale after it. Both happen only on the metered supply.
  */
 @Component
 public class SellingModule extends AbstractModule {
@@ -56,6 +62,7 @@ public class SellingModule extends AbstractModule {
     private final InverterService inverter;
     private final RemoteControlService remote;
     private final SupplyService supply;
+    private final ChargingService charging;
     private final SellingPlanRepository plans;
     private final TaskScheduler scheduler;
 
@@ -63,8 +70,8 @@ public class SellingModule extends AbstractModule {
 
     public SellingModule(SellingProperties properties, ExportProperties exportProperties, PriceService prices,
                          InverterService inverter, RemoteControlService remote, SupplyService supply,
-                         SellingPlanRepository plans, TaskScheduler scheduler, ModuleStateService moduleState,
-                         ActionLog actions, Clock clock) {
+                         ChargingService charging, SellingPlanRepository plans, TaskScheduler scheduler,
+                         ModuleStateService moduleState, ActionLog actions, Clock clock) {
         super(moduleState, actions, clock);
         this.properties = properties;
         this.exportProperties = exportProperties;
@@ -72,6 +79,7 @@ public class SellingModule extends AbstractModule {
         this.inverter = inverter;
         this.remote = remote;
         this.supply = supply;
+        this.charging = charging;
         this.plans = plans;
         this.scheduler = scheduler;
     }
@@ -88,7 +96,10 @@ public class SellingModule extends AbstractModule {
 
     @Override
     public String description() {
-        return "Najde nejdražší večerní okno a prodá do něj baterii dálkovým řízením až na rezervu.";
+        return properties.morning().enabled()
+                ? "Najde nejdražší večerní okno a prodá do něj baterii dálkovým řízením až na rezervu. Je-li ranní špička dost drahá, "
+                + "baterii v noci nabije ze sítě a prodá ji i ráno."
+                : "Najde nejdražší večerní okno a prodá do něj baterii dálkovým řízením až na rezervu.";
     }
 
     @Override
@@ -124,9 +135,24 @@ public class SellingModule extends AbstractModule {
 
         // Started after today's planning time without a plan - plan now.
         ZonedDateTime planTime = nextPlanTime(today().atStartOfDay(clock.getZone()).minusSeconds(1));
-        if (planTime != null && !now.isBefore(planTime.toInstant()) && plans.forDay(today()).isEmpty()) {
+        if (planTime != null && !now.isBefore(planTime.toInstant()) && ofKind(today(), SellingPlan.Kind.EVENING).isEmpty()) {
             run("Plánování prodeje po startu", () -> planToday(false));
         }
+
+        SellingProperties.Morning morning = properties.morning();
+        if (morning.enabled()) {
+            ZonedDateTime morningPlanTime = nextMorningPlanTime(today().atStartOfDay(clock.getZone()).minusSeconds(1));
+            Instant morningEnd = morning.searchToTime().on(today(), clock.getZone()).toInstant();
+            if (morningPlanTime != null && morningPlanTime.toLocalDate().equals(today())
+                    && !now.isBefore(morningPlanTime.toInstant()) && now.isBefore(morningEnd)
+                    && ofKind(today(), SellingPlan.Kind.MORNING).isEmpty()) {
+                run("Plánování ranního prodeje po startu", () -> planMorning(false));
+            }
+        }
+    }
+
+    private List<SellingPlan> ofKind(LocalDate day, SellingPlan.Kind kind) {
+        return plans.forDay(day).stream().filter(plan -> plan.kind() == kind).toList();
     }
 
     /**
@@ -138,7 +164,7 @@ public class SellingModule extends AbstractModule {
         LocalDate day = today();
         Instant now = clock.instant();
 
-        Optional<SellingPlan> open = plans.forDay(day).stream().filter(SellingPlan::isOpen).reduce((a, b) -> b);
+        Optional<SellingPlan> open = ofKind(day, SellingPlan.Kind.EVENING).stream().filter(SellingPlan::isOpen).reduce((a, b) -> b);
         if (open.isPresent()) {
             if (!replan || open.get().state() == SellingPlan.State.RUNNING) {
                 return open.get();
@@ -150,8 +176,8 @@ public class SellingModule extends AbstractModule {
         Instant searchTo = properties.searchToTime().on(day, clock.getZone()).toInstant();
 
         if (!supply.isMetered()) {
-            return reject(day, searchFrom, searchTo, null, "připojeno na druhou přípojku - výkup " + Numbers.fmt(prices.secondSupplyPrice())
-                    + " Kč/kWh je pod minimem " + Numbers.fmt(properties.minPrice()));
+            return reject(SellingPlan.Kind.EVENING, day, searchFrom, searchTo, null, "připojeno na druhou přípojku - výkup "
+                    + Numbers.fmt(prices.secondSupplyPrice()) + " Kč/kWh je pod minimem " + Numbers.fmt(properties.minPrice()));
         }
 
         if (prices.between(searchFrom, searchTo).isEmpty()) {
@@ -166,7 +192,7 @@ public class SellingModule extends AbstractModule {
         SellingPlanner.Plan result = SellingPlanner.plan(properties, slots, soc, exportProperties.power().maximum(), clock.getZone());
 
         if (!result.armed()) {
-            return reject(day, searchFrom, searchTo, result.peak(), result.reason());
+            return reject(SellingPlan.Kind.EVENING, day, searchFrom, searchTo, result.peak(), result.reason());
         }
 
         SellingPlan plan = plans.insert(day, result.start(), result.end(), result.peak().start(), result.peak().price(),
@@ -178,10 +204,112 @@ public class SellingModule extends AbstractModule {
         return plan;
     }
 
-    private SellingPlan reject(LocalDate day, Instant from, Instant to, PriceSlot peak, String reason) {
+    @Scheduled(cron = "${automation.selling.morning.plan-cron}", zone = "${app.zone}")
+    public void scheduledMorningPlan() {
+        if (properties.morning().enabled()) {
+            run("Plánování ranního prodeje", () -> planMorning(false));
+        }
+    }
+
+    /**
+     * Plans today's morning sale and the night charge it needs. Nothing is bought unless the
+     * morning peak reaches the morning minimum price.
+     *
+     * @param replan replace an armed morning plan
+     */
+    public SellingPlan planMorning(boolean replan) {
+        return planMorning(today(), replan);
+    }
+
+    synchronized SellingPlan planMorning(LocalDate day, boolean replan) {
+        SellingProperties.Morning morning = properties.morning();
+        Instant now = clock.instant();
+
+        Optional<SellingPlan> open = ofKind(day, SellingPlan.Kind.MORNING).stream().filter(SellingPlan::isOpen).reduce((a, b) -> b);
+        if (open.isPresent()) {
+            if (!replan || open.get().state() == SellingPlan.State.RUNNING) {
+                return open.get();
+            }
+            cancelPlan(open.get(), "nahrazeno novým plánem");
+            charging.cancelFrom(ID, "ranní prodej přeplánován");
+        }
+
+        Instant searchFrom = morning.searchFromTime().on(day, clock.getZone()).toInstant();
+        Instant searchTo = morning.searchToTime().on(day, clock.getZone()).toInstant();
+
+        if (!searchTo.isAfter(now)) {
+            return reject(SellingPlan.Kind.MORNING, day, searchFrom, searchTo, null, "ranní okno už uplynulo");
+        }
+
+        if (!supply.isMetered()) {
+            return reject(SellingPlan.Kind.MORNING, day, searchFrom, searchTo, null,
+                    "připojeno na druhou přípojku - ráno se nenakupuje ani neprodává");
+        }
+
+        if (prices.between(searchFrom, searchTo).isEmpty()) {
+            prices.refresh();
+        }
+
+        List<PriceSlot> slots = prices.between(searchFrom, searchTo).stream()
+                .filter(slot -> !slot.start().isBefore(now))
+                .toList();
+
+        Instant chargeFrom = morning.chargeFromTime().on(day, clock.getZone()).toInstant();
+        Instant chargeTo = morning.chargeToTime().on(day, clock.getZone()).toInstant();
+        boolean chargeAhead = chargeTo.isAfter(now);
+
+        // The battery is sized for the sale by what it will have after the night charge.
+        Integer soc = inverter.currentBatterySoc().orElse(null);
+        Integer planningSoc = chargeAhead ? Math.max(morning.chargeTarget(), soc == null ? 0 : soc) : soc;
+        SellingPlanner.Plan result = SellingPlanner.plan(properties, morning.minPrice(), slots, planningSoc,
+                exportProperties.power().maximum(), clock.getZone());
+
+        if (!result.armed()) {
+            return reject(SellingPlan.Kind.MORNING, day, searchFrom, searchTo, result.peak(), result.reason());
+        }
+
+        String chargeNote = armMorningCharge(chargeFrom, chargeTo, chargeAhead, soc);
+        String reason = result.reason() + "; " + chargeNote;
+
+        SellingPlan plan = plans.insert(day, result.start(), result.end(), result.peak().start(), result.peak().price(),
+                result.averagePrice(), properties.dischargePower(), null, result.expectedKwh(), result.expectedRevenue(),
+                false, SellingPlan.Kind.MORNING, SellingPlan.State.ARMED, reason);
+
+        actions.changed(ID, ActionType.SELL_PLAN, "Naplánován ranní prodej " + window(plan), reason);
+        arm(plan);
+        return plan;
+    }
+
+    /** Arms the night charge before a morning sale; says what was done, for the plan's reason. */
+    private String armMorningCharge(Instant from, Instant to, boolean ahead, Integer soc) {
+        SellingProperties.Morning morning = properties.morning();
+        String window = HH_MM.format(from.atZone(clock.getZone())) + "–" + HH_MM.format(to.atZone(clock.getZone()));
+
+        if (!ahead) {
+            return "nákup " + window + " už uplynul, prodává se z toho, co baterie má";
+        }
+        if (soc != null && soc >= morning.chargeTarget()) {
+            return "baterie už má " + soc + " %, nenakupuje se";
+        }
+        boolean planned = charging.open().stream().anyMatch(plan -> !ID.equals(plan.origin()));
+        if (planned) {
+            return "nákup naplánovaný z nástěnky zůstává";
+        }
+
+        try {
+            ChargingPlan plan = charging.arm(from, to, morning.chargePower(), morning.chargeTarget(), ID);
+            return "nákup " + window + " do " + morning.chargeTarget() + " % při " + morning.chargePower() + " W"
+                    + (plan.expectedCost() == null ? "" : ", odhad " + Numbers.fmt(plan.expectedCost()) + " Kč");
+        } catch (IllegalArgumentException e) {
+            actions.failed(ID, ActionType.CHARGE_PLAN, "Ranní nákup se nepodařilo naplánovat", e.getMessage());
+            return "nákup se nepodařilo naplánovat: " + e.getMessage();
+        }
+    }
+
+    private SellingPlan reject(SellingPlan.Kind kind, LocalDate day, Instant from, Instant to, PriceSlot peak, String reason) {
         SellingPlan plan = plans.insert(day, from, to, peak == null ? null : peak.start(), peak == null ? null : peak.price(),
-                null, properties.dischargePower(), null, null, false, SellingPlan.State.REJECTED, reason);
-        actions.unchanged(ID, "Dnes se neprodává", reason);
+                null, properties.dischargePower(), null, null, null, false, kind, SellingPlan.State.REJECTED, reason);
+        actions.unchanged(ID, kind == SellingPlan.Kind.MORNING ? "Ráno se neprodává" : "Dnes se neprodává", reason);
         return plan;
     }
 
@@ -249,6 +377,9 @@ public class SellingModule extends AbstractModule {
         open.forEach(plan -> cancelPlan(plan, "zrušeno z nástěnky"));
         if (!open.isEmpty()) {
             actions.changed(origin, ActionType.SELL_PLAN, "Prodej zrušen", window(open.getLast()));
+        }
+        if (open.stream().anyMatch(plan -> plan.kind() == SellingPlan.Kind.MORNING)) {
+            charging.cancelFrom(ID, "ranní prodej zrušen");
         }
         return open.isEmpty() ? Optional.empty() : plans.findById(open.getLast().id());
     }
@@ -385,7 +516,7 @@ public class SellingModule extends AbstractModule {
                 });
     }
 
-    /** Selling into the second supply is paid a fixed low price - a running sale stops. */
+    /** Selling into the second supply is paid a fixed low price - a running sale stops, and so does buying for it. */
     @EventListener
     public synchronized void onSupplyChanged(SupplyChangedEvent event) {
         if (event.state().isMetered()) {
@@ -399,6 +530,8 @@ public class SellingModule extends AbstractModule {
                 actions.changed(ID, ActionType.SELL_END, "Prodej ukončen " + window(plan), "přepnuto na druhou přípojku");
             }
         });
+        // The night charge only pays off through the morning sale.
+        charging.cancelFrom(ID, "přepnuto na druhou přípojku");
     }
 
     /** While a sale runs: the reserve, and a session that ended without telling anyone. */
@@ -460,10 +593,20 @@ public class SellingModule extends AbstractModule {
                     "hledá okno " + properties.searchFrom() + "–" + properties.searchTo() + ", minimum " + Numbers.fmt(properties.minPrice()) + " Kč/kWh"));
         }
 
+        SellingProperties.Morning morning = properties.morning();
+        if (morning.enabled()) {
+            ZonedDateTime morningPlanTime = nextMorningPlanTime(day.atStartOfDay(clock.getZone()).minusSeconds(1));
+            if (morningPlanTime != null && morningPlanTime.toLocalDate().equals(day)) {
+                planned.add(PlannedAction.at(ID, morningPlanTime.toInstant(), "Plánování ranního prodeje",
+                        "hledá okno " + morning.searchFrom() + "–" + morning.searchTo() + ", minimum " + Numbers.fmt(morning.minPrice())
+                                + " Kč/kWh; nákup " + morning.chargeFrom() + "–" + morning.chargeTo()));
+            }
+        }
+
         plans.forDay(day).stream()
                 .filter(plan -> plan.state() != SellingPlan.State.REJECTED && plan.state() != SellingPlan.State.CANCELLED)
                 .forEach(plan -> planned.add(PlannedAction.range(ID, plan.start(), plan.end(),
-                        (plan.manual() ? "Ruční prodej" : "Prodej") + " – " + stateLabel(plan.state()), plan.reason())));
+                        label(plan) + " – " + stateLabel(plan.state()), plan.reason())));
 
         return planned;
     }
@@ -479,7 +622,25 @@ public class SellingModule extends AbstractModule {
                 new Fact("Rezerva", properties.reserve() + " %"),
                 new Fact("Vybíjecí výkon", properties.dischargePower() + " W"),
                 new Fact("Do sítě nejvýš", exportProperties.power().maximum() + " W"),
-                new Fact("Baterie", Numbers.fmt1(properties.batteryCapacity()) + " kWh, účinnost " + Numbers.fmt(properties.efficiency())));
+                new Fact("Baterie", Numbers.fmt1(properties.batteryCapacity()) + " kWh, účinnost " + Numbers.fmt(properties.efficiency())),
+                new Fact("Ranní prodej", morningLabel()));
+    }
+
+    private String morningLabel() {
+        SellingProperties.Morning morning = properties.morning();
+        if (!morning.enabled()) {
+            return "vypnutý";
+        }
+        return "plán v " + HH_MM.format(nextMorningPlanTime(today().atStartOfDay(clock.getZone()).minusSeconds(1)))
+                + ", nákup " + morning.chargeFrom() + "–" + morning.chargeTo() + " do " + morning.chargeTarget() + " %, prodej "
+                + morning.searchFrom() + "–" + morning.searchTo() + " od " + Numbers.fmt(morning.minPrice()) + " Kč/kWh";
+    }
+
+    private static String label(SellingPlan plan) {
+        if (plan.manual()) {
+            return "Ruční prodej";
+        }
+        return plan.kind() == SellingPlan.Kind.MORNING ? "Ranní prodej" : "Prodej";
     }
 
     @Override
@@ -487,7 +648,7 @@ public class SellingModule extends AbstractModule {
         List<List<String>> rows = plans.forDay(today()).stream()
                 .map(plan -> List.of(
                         plan.state() == SellingPlan.State.REJECTED ? "–" : window(plan),
-                        stateLabel(plan.state()) + (plan.manual() ? " (ručně)" : ""),
+                        stateLabel(plan.state()) + (plan.manual() ? " (ručně)" : plan.kind() == SellingPlan.Kind.MORNING ? " (ráno)" : ""),
                         plan.averagePrice() == null ? "–" : Numbers.fmt(plan.averagePrice()) + " Kč/kWh",
                         plan.expectedRevenue() == null ? "–" : Numbers.fmt(plan.expectedRevenue()) + " Kč",
                         plan.reason() == null ? "" : plan.reason()))
@@ -511,6 +672,12 @@ public class SellingModule extends AbstractModule {
     /** When the automatic planning runs next. */
     public Instant nextPlanning() {
         ZonedDateTime next = nextPlanTime(ZonedDateTime.now(clock));
+        if (properties.morning().enabled()) {
+            ZonedDateTime morning = nextMorningPlanTime(ZonedDateTime.now(clock));
+            if (morning != null && (next == null || morning.isBefore(next))) {
+                next = morning;
+            }
+        }
         return next == null ? null : next.toInstant();
     }
 
@@ -525,6 +692,10 @@ public class SellingModule extends AbstractModule {
 
     private ZonedDateTime nextPlanTime(ZonedDateTime after) {
         return CronExpression.parse(properties.planCron()).next(after);
+    }
+
+    private ZonedDateTime nextMorningPlanTime(ZonedDateTime after) {
+        return CronExpression.parse(properties.morning().planCron()).next(after);
     }
 
     private String window(SellingPlan plan) {

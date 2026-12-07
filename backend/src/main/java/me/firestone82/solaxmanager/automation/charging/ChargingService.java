@@ -39,8 +39,8 @@ import java.util.concurrent.ScheduledFuture;
 /**
  * Buying from the grid: a window planned on the dashboard in which the battery is charged by
  * remote control - from a given time to a given time, optionally only up to a target charge.
- * The counterpart of the selling window, without automatic planning: the cheapest window for
- * a target is only suggested, the user arms it.
+ * The counterpart of the selling window. Planned by hand (the cheapest window for a target is
+ * only suggested, the user arms it), or by the morning sale, which needs the battery full.
  */
 @Service
 public class ChargingService {
@@ -116,6 +116,7 @@ public class ChargingService {
      *
      * @param power     W, {@code null} = the configured default
      * @param targetSoc stop once the battery has this much, {@code null} = charge to the end of the window
+     * @param origin    who plans it - stored with the window, so the morning sale can cancel its own
      */
     public synchronized ChargingPlan arm(Instant start, Instant end, Integer power, Integer targetSoc, String origin) {
         Instant now = clock.instant();
@@ -149,7 +150,7 @@ public class ChargingService {
 
         Estimate estimate = estimate(effectiveStart, end, watts, targetSoc);
         ChargingPlan plan = plans.insert(effectiveStart.atZone(clock.getZone()).toLocalDate(), effectiveStart, end, watts,
-                targetSoc, estimate.averagePrice(), estimate.kwh(), estimate.cost(), ChargingPlan.State.ARMED, estimate.reason());
+                targetSoc, estimate.averagePrice(), estimate.kwh(), estimate.cost(), ChargingPlan.State.ARMED, estimate.reason(), origin);
 
         actions.changed(origin, ActionType.CHARGE_PLAN, "Naplánován nákup " + window(plan.start(), plan.end()), estimate.reason());
         arm(plan);
@@ -165,6 +166,21 @@ public class ChargingService {
             return plans.findById(last.id());
         }
         return Optional.empty();
+    }
+
+    /** Cancels the open windows planned by {@code origin}, leaving the others alone. */
+    public synchronized List<ChargingPlan> cancelFrom(String origin, String reason) {
+        List<ChargingPlan> open = plans.open().stream().filter(plan -> origin.equals(plan.origin())).toList();
+        open.forEach(plan -> cancelPlan(plan, reason));
+        if (!open.isEmpty()) {
+            ChargingPlan last = open.getLast();
+            actions.changed(origin, ActionType.CHARGE_PLAN, "Nákup zrušen " + window(last.start(), last.end()), reason);
+        }
+        return open;
+    }
+
+    public List<ChargingPlan> open() {
+        return plans.open();
     }
 
     private void cancelPlan(ChargingPlan plan, String reason) {

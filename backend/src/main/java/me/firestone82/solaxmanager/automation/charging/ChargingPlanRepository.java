@@ -27,6 +27,7 @@ public class ChargingPlanRepository {
             rs.getObject("expected_cost") == null ? null : rs.getDouble("expected_cost"),
             ChargingPlan.State.valueOf(rs.getString("state")),
             rs.getString("reason"),
+            rs.getString("origin"),
             Instant.ofEpochMilli(rs.getLong("created_at")),
             Instant.ofEpochMilli(rs.getLong("updated_at")));
 
@@ -39,15 +40,16 @@ public class ChargingPlanRepository {
     }
 
     public ChargingPlan insert(LocalDate day, Instant start, Instant end, int power, Integer targetSoc, Double averagePrice,
-                               Double expectedKwh, Double expectedCost, ChargingPlan.State state, String reason) {
+                               Double expectedKwh, Double expectedCost, ChargingPlan.State state, String reason,
+                               String origin) {
         long now = clock.millis();
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.sql("""
                         INSERT INTO charging_plan (day, start_ts, end_ts, power, target_soc, average_price, expected_kwh,
-                            expected_cost, state, reason, created_at, updated_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                            expected_cost, state, reason, origin, created_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                 .params(day.toString(), start.toEpochMilli(), end.toEpochMilli(), power, targetSoc, averagePrice,
-                        expectedKwh, expectedCost, state.name(), reason, now, now)
+                        expectedKwh, expectedCost, state.name(), reason, origin, now, now)
                 .update(keys);
         return findById(keys.getKey().longValue()).orElseThrow();
     }

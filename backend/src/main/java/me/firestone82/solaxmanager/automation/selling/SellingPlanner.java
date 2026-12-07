@@ -12,7 +12,7 @@ import java.util.List;
 /**
  * Chooses the selling window - pure computation, no I/O.
  * <ol>
- *   <li><b>Peak</b>: the most expensive interval in the search window. Below {@code min-price}
+ *   <li><b>Peak</b>: the most expensive interval in the search window. Below the minimum price
  *       nothing is planned.</li>
  *   <li><b>Plateau</b>: grown from the peak to both sides while the neighbours stay within
  *       {@code price-tolerance} of the peak and at or above {@code min-price}.</li>
@@ -55,6 +55,14 @@ public final class SellingPlanner {
      * @param exportWatts what can actually leave through the meter (the export limit), W
      */
     public static Plan plan(SellingProperties properties, List<PriceSlot> slots, Integer soc, int exportWatts, ZoneId zone) {
+        return plan(properties, properties.minPrice(), slots, soc, exportWatts, zone);
+    }
+
+    /**
+     * @param minPrice the peak must reach this - the evening and the morning window each have their own
+     */
+    public static Plan plan(SellingProperties properties, double minPrice, List<PriceSlot> slots, Integer soc,
+                            int exportWatts, ZoneId zone) {
         if (slots.isEmpty()) {
             return Plan.rejected("v hledaném okně nejsou ceny", null);
         }
@@ -68,13 +76,13 @@ public final class SellingPlanner {
         }
         PriceSlot peak = slots.get(peakIndex);
 
-        if (peak.price() < properties.minPrice()) {
+        if (peak.price() < minPrice) {
             return Plan.rejected(String.format("špička %s Kč/kWh je pod minimem %s", Numbers.fmt(peak.price()),
-                    Numbers.fmt(properties.minPrice())), peak);
+                    Numbers.fmt(minPrice)), peak);
         }
 
         // 2. plateau
-        double floor = Math.max(peak.price() - properties.priceTolerance(), properties.minPrice());
+        double floor = Math.max(peak.price() - properties.priceTolerance(), minPrice);
         int left = peakIndex;
         int right = peakIndex;
         while (left > 0 && contiguous(slots.get(left - 1), slots.get(left)) && slots.get(left - 1).price() >= floor) {

@@ -35,7 +35,7 @@ class SellingPlannerTest {
 
     @Test
     void peakBelowMinimumPlansNothing() {
-        SellingPlanner.Plan plan = SellingPlanner.plan(props, slots(3, 5, 7.9, 6), 95, 3950, ZONE);
+        SellingPlanner.Plan plan = SellingPlanner.plan(props, slots(3, 5, 9.9, 6), 95, 3950, ZONE);
         assertThat(plan.armed()).isFalse();
         assertThat(plan.reason()).contains("pod minimem");
     }
@@ -47,8 +47,7 @@ class SellingPlannerTest {
         SellingPlanner.Plan plan = SellingPlanner.plan(props, slots(prices), 95, 3950, ZONE);
 
         assertThat(plan.armed()).isTrue();
-        // plateau: >= max(11 - 1.5, 8) = 9.5 -> quarters 3..8 (10, 10.5, 11, 10.8, 10, 9.6)
-        // best 5 of those: 3..7 = 52.3 vs 4..8 = 51.9 -> starts at quarter 3
+        // plateau: >= max(11 - 1.5, 10) = 10 -> quarters 3..7 (10, 10.5, 11, 10.8, 10), exactly 5
         assertThat(plan.start()).isEqualTo(at(3));
         assertThat(plan.end()).isEqualTo(at(8));
         assertThat(plan.peak().price()).isEqualTo(11);
@@ -57,7 +56,7 @@ class SellingPlannerTest {
     @Test
     void laterPlacementWinsOnATie() {
         // flat plateau of 6, battery covers 2 -> the last two
-        SellingPlanner.Plan plan = SellingPlanner.plan(props, slots(9, 9, 9, 9, 9, 9), 62, 3950, ZONE);
+        SellingPlanner.Plan plan = SellingPlanner.plan(props, slots(11, 11, 11, 11, 11, 11), 62, 3950, ZONE);
         assertThat(plan.armed()).isTrue();
         assertThat(plan.end()).isEqualTo(at(6));
         assertThat(Duration.between(plan.start(), plan.end())).isEqualTo(Duration.ofMinutes(30));
@@ -65,8 +64,8 @@ class SellingPlannerTest {
 
     @Test
     void plateauNeverDropsBelowTheMinimumPrice() {
-        // peak 8.5, tolerance would allow 7.0 but the minimum is 8.0
-        SellingPlanner.Plan plan = SellingPlanner.plan(props, slots(7.5, 8.0, 8.5, 7.9), 95, 3950, ZONE);
+        // peak 10.5, tolerance would allow 9.0 but the minimum is 10.0
+        SellingPlanner.Plan plan = SellingPlanner.plan(props, slots(9.5, 10.0, 10.5, 9.9), 95, 3950, ZONE);
         assertThat(plan.armed()).isTrue();
         assertThat(plan.start()).isEqualTo(at(1));
         assertThat(plan.end()).isEqualTo(at(3));
@@ -75,9 +74,25 @@ class SellingPlannerTest {
     @Test
     void minBatteryIsTheFloorForSizing() {
         // SOC unknown or low -> sized for min-battery 50 %: 10 % = 1.07 kWh < one quarter at 4.6 kW
-        SellingPlanner.Plan plan = SellingPlanner.plan(props, slots(9, 10, 9), 30, 3950, ZONE);
+        SellingPlanner.Plan plan = SellingPlanner.plan(props, slots(11, 12, 11), 30, 3950, ZONE);
         assertThat(plan.armed()).isFalse();
         assertThat(plan.reason()).contains("vystačí jen na 0 čtvrthodin");
+    }
+
+    @Test
+    void theMorningHasItsOwnMinimumPrice() {
+        double morning = props.morning().minPrice();
+        // 11.5 sells in the evening, not in the morning
+        assertThat(SellingPlanner.plan(props, slots(9, 11.5, 11), 95, 3950, ZONE).armed()).isTrue();
+        SellingPlanner.Plan rejected = SellingPlanner.plan(props, morning, slots(9, 11.5, 11), 95, 3950, ZONE);
+        assertThat(rejected.armed()).isFalse();
+        assertThat(rejected.reason()).contains("pod minimem 12,00");
+
+        // and the plateau stops at it: 11.9 stays out even though it is within the tolerance
+        SellingPlanner.Plan plan = SellingPlanner.plan(props, morning, slots(11.9, 12.5, 13, 12, 11.9), 100, 3950, ZONE);
+        assertThat(plan.armed()).isTrue();
+        assertThat(plan.start()).isEqualTo(at(1));
+        assertThat(plan.end()).isEqualTo(at(4));
     }
 
     @Test

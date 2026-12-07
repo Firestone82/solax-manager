@@ -39,7 +39,8 @@ public final class TestProperties {
     }
 
     public static SellingProperties selling() {
-        return new SellingProperties(true, "0 0 16 * * *", "16:00", "24:00", 8.0, 1.5, 50, 40,
-                11.6, 0.92, 4600, 1, 16, "0 */2 * * * *");
+        return new SellingProperties(true, "0 0 16 * * *", "16:00", "24:00", 10.0, 1.5, 50, 40,
+                11.6, 0.92, 4600, 1, 16, "0 */2 * * * *",
+                new SellingProperties.Morning(true, "0 30 0 * * *", "06:00", "10:00", 12.0, "01:00", "05:00", 3000, 100));
     }
 }
