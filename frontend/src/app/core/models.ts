@@ -232,6 +232,16 @@ export interface ActionEntry {
   detail: string | null;
   success: boolean;
   changed: boolean;
+  /** The device a dashboard action came from; null for what the automation did by itself. */
+  source: ActionSource | null;
+}
+
+export interface ActionSource {
+  /** What the device is called in the dashboard. */
+  name: string | null;
+  /** System and browser, e.g. "Android · Chrome". */
+  device: string | null;
+  address: string | null;
 }
 
 export interface PlannedAction {
