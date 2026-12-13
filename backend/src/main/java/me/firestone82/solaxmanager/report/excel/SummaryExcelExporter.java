@@ -1,6 +1,5 @@
 package me.firestone82.solaxmanager.report.excel;
 
-import me.firestone82.solaxmanager.report.ReportProperties;
 import me.firestone82.solaxmanager.report.model.MonthSummary;
 import me.firestone82.solaxmanager.report.model.SummaryRow;
 import org.apache.poi.ss.usermodel.BorderStyle;
@@ -45,14 +44,9 @@ public class SummaryExcelExporter {
     private static final String KWH = "#,###0.000 \"kWh\"";
     private static final String CZK = "#,###0.000 \"CZK\"";
 
-    private final ReportProperties.Second second;
     // XSSF allows 64000 styles per workbook and a month of quarter hours has ~70000 styled cells,
     // so each (base style, format) clone is made once and shared
     private final Map<String, CellStyle> styles = new HashMap<>();
-
-    public SummaryExcelExporter(ReportProperties.Second second) {
-        this.second = second;
-    }
 
     /**
      * @param earlierMonths totals of the months before, newest first
@@ -60,7 +54,8 @@ public class SummaryExcelExporter {
     public void export(MonthSummary summary, List<SummaryRow> earlierMonths, Path file) throws IOException {
         List<SummaryRow> months = new ArrayList<>(earlierMonths);
         months.addFirst(summary.total());
-        List<SummaryRow> years = new ArrayList<>(MonthSummary.settle(SummaryRow.aggregate(months, SummaryRow.Granularity.YEAR), second, true));
+        // Month totals are already settled, possibly under different contracts.
+        List<SummaryRow> years = new ArrayList<>(SummaryRow.aggregate(months, SummaryRow.Granularity.YEAR));
         java.util.Collections.reverse(years);
 
         styles.clear();

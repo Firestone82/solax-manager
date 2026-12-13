@@ -26,6 +26,21 @@ class ReportMailerTest {
     }
 
     @Test
+    void bothLanguagesKeepTheFinancialsAndOnlyShowTheSurchargeForLegacyContracts() {
+        for (String template : List.of("energy-report.html", "energy-report-cs.html")) {
+            Map<String, Object> variables = new java.util.HashMap<>(Map.of(
+                    "importCostSelf", 13.5, "exportRevenueSelf", 1.95, "overflowPrice", 4.5));
+            String label = template.contains("-cs") ? "Přirážka druhé přípojky" : "Second supply surcharge";
+            variables.put("showSecondSurcharge", true);
+            assertThat(ReportMailerAccess.render(template, variables).html()).contains(label);
+            variables.put("showSecondSurcharge", false);
+            var december = ReportMailerAccess.render(template, variables).html();
+            assertThat(december).doesNotContain(label, "{{overflowPrice}}", "{{#showSecondSurcharge}}");
+            assertThat(december).contains(template.contains("-cs") ? "13,5 Kč" : "13.5 CZK");
+        }
+    }
+
+    @Test
     void anErrorIsEscaped() {
         var email = ReportMailerAccess.render("report-error.html", Map.of("date", YearMonth.of(2026, 11), "message", "<b>login</b> failed", "details", "at x"));
 

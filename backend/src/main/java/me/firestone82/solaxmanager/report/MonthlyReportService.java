@@ -169,7 +169,7 @@ public class MonthlyReportService {
         if (quarters.isEmpty()) {
             throw new ReportException(ReportException.Step.CALCULATION, "Za " + month + " nevyšla ani jedna čtvrthodina – data se nepotkávají v čase");
         }
-        return MonthSummary.of(month, quarters, properties.tariff().second());
+        return MonthSummary.of(month, quarters, properties.tariff().second(month));
     }
 
     /** Writes the summary, the detail and the workbook; returns the workbook. */
@@ -179,7 +179,7 @@ public class MonthlyReportService {
             writeJson(files.summaryJson(month), summary.total());
             writeJson(files.detailJson(month), detailOf(summary));
             Path excel = files.summaryExcel(month);
-            new SummaryExcelExporter(properties.tariff().second()).export(summary, earlierMonths(month), excel);
+            new SummaryExcelExporter().export(summary, earlierMonths(month), excel);
             log.info("Report | {} exported to {}", month, excel.getParent().toAbsolutePath());
             return excel;
         } catch (Exception e) {
@@ -274,7 +274,8 @@ public class MonthlyReportService {
 
     private Map<String, Object> variables(MonthSummary summary) {
         SummaryRow t = summary.total();
-        double surcharge = MonthSummary.overflowSurcharge(t, properties.tariff().second());
+        ReportProperties.Second second = properties.tariff().second(summary.month());
+        double surcharge = MonthSummary.overflowSurcharge(t, second);
         Map<String, Object> v = new HashMap<>();
         v.put("date", summary.month());
         v.put("year", summary.month().getYear());
@@ -292,7 +293,8 @@ public class MonthlyReportService {
         v.put("importCostSelfBase", t.importCostSelf() - surcharge);
         v.put("importSurchargeSelf", surcharge);
         v.put("overflowKwh", Math.max(0, t.importSelf() - t.exportSelf()));
-        v.put("overflowPrice", properties.tariff().second().overflowPrice());
+        v.put("overflowPrice", second.overflowPrice());
+        v.put("showSecondSurcharge", second.hasOverflowSurcharge());
         v.put("exportRevenueGrid", t.exportRevenueGrid());
         v.put("exportRevenueSelf", t.exportRevenueSelf());
         v.put("totalImportCost", t.totalImportCost());

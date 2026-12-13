@@ -142,7 +142,11 @@ public class ReportMailer {
         StringBuilder result = new StringBuilder();
         while (matcher.find()) {
             boolean inverted = matcher.group(1).equals("^");
-            List<?> rows = variables.get(matcher.group(2)) instanceof List<?> list ? list : List.of();
+            List<?> rows = switch (variables.get(matcher.group(2))) {
+                case List<?> list -> list;
+                case Boolean enabled when enabled -> List.of(Map.of());
+                case null, default -> List.of();
+            };
             StringBuilder rendered = new StringBuilder();
             if (inverted && rows.isEmpty()) {
                 rendered.append(matcher.group(3));

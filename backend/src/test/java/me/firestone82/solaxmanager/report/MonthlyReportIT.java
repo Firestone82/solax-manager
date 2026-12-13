@@ -23,6 +23,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.nio.file.Files;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.ArrayList;
@@ -63,6 +64,15 @@ class MonthlyReportIT extends IntegrationTestBase {
     @Autowired
     ReportFiles files;
 
+    @Autowired
+    ReportProperties properties;
+
+    @Autowired
+    MonthlyReportService reports;
+
+    @Autowired
+    ReportRunRepository runs;
+
     @MockitoBean
     JavaMailSender mail;
 
@@ -79,9 +89,50 @@ class MonthlyReportIT extends IntegrationTestBase {
     void mailServer() throws Exception {
         when(mail.createMimeMessage()).thenAnswer(invocation -> new MimeMessage((Session) null));
         jdbc.sql("DELETE FROM report_run").update();
-        for (var file : List.of(files.meterCsv(MONTH), files.inverterCsv(MONTH), files.pricesCsv(MONTH), files.summaryJson(MONTH), files.detailJson(MONTH))) {
-            Files.deleteIfExists(file);
+        for (var month : List.of(MONTH, YearMonth.of(2026, 12))) {
+            for (var file : List.of(files.meterCsv(month), files.inverterCsv(month), files.pricesCsv(month),
+                    files.summaryJson(month), files.detailJson(month), files.summaryExcel(month))) {
+                Files.deleteIfExists(file);
+            }
         }
+    }
+
+    @Test
+    void bindsTheHistoricalAndDecemberTariffsFromConfiguration() {
+        assertThat(properties.tariff().second(YearMonth.of(2026, 11)).netMetering()).isTrue();
+        var december = properties.tariff().second(YearMonth.of(2026, 12));
+        assertThat(december.netMetering()).isFalse();
+        assertThat(december.dayPrice()).isEqualTo(5.0);
+        assertThat(december.nightPrice()).isEqualTo(3.5);
+        assertThat(december.exportPrice()).isEqualTo(0.65);
+    }
+
+    @Test
+    void publishesTheDecemberTotalsAndWorkbookWithoutAMonthlySurcharge() throws Exception {
+        var december = YearMonth.of(2026, 12);
+        var night = december.atDay(1).atTime(2, 0);
+        var day = night.withHour(12);
+        when(cez.scrape(december)).thenReturn(List.of(
+                new MeterEntry(night.plusMinutes(15), 0, 0),
+                new MeterEntry(day.plusMinutes(15), 0, 0)));
+        when(solax.scrape(december)).thenReturn(List.of(
+                new InverterEntry(night.plusMinutes(5), 0, 0, 0.001, 0.001),
+                new InverterEntry(day.plusMinutes(5), 0, 0.001, 0.002, 0.002)));
+        when(ote.scrape(december)).thenReturn(List.of(
+                new SpotPrice(night, 0, 0), new SpotPrice(day, 0, 0)));
+
+        // Run the same worker as the scheduler without depending on the wall-clock date.
+        var id = runs.start(december, ReportRun.Trigger.SCHEDULE, false, Instant.now());
+        reports.make(id, december, false, ReportRun.Trigger.SCHEDULE);
+
+        assertThat(runs.find(id).orElseThrow().status()).isEqualTo(ReportRun.Status.OK);
+        mvc.perform(get("/api/reports/" + december))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total.importCostSelf").value(13.5))
+                .andExpect(jsonPath("$.total.exportRevenueSelf").value(0.65))
+                .andExpect(jsonPath("$.surcharge").value(0.0));
+        mvc.perform(get("/api/reports/" + december + "/excel")).andExpect(status().isOk());
+        verify(mail, never()).send(any(MimeMessage.class));
     }
 
     @Test

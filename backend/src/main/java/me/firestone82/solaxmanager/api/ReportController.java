@@ -91,7 +91,7 @@ public class ReportController {
     }
 
     private double surcharge(SummaryRow total) {
-        return MonthSummary.overflowSurcharge(total, properties.tariff().second());
+        return MonthSummary.overflowSurcharge(total, properties.tariff().second(YearMonth.from(total.date())));
     }
 
     @GetMapping("/{month}/excel")

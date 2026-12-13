@@ -84,7 +84,8 @@ public class ReportCalculator {
 
         double spot = price.czkPriceMWh() / 1000;
         double importPriceGrid = tariff.importPrice() > 0 ? tariff.importPrice() : spot;
-        double importPriceSelf = tariff.second().importPrice(quarter.getHour());
+        ReportProperties.Second second = tariff.second(month);
+        double importPriceSelf = second.importPrice(quarter.getHour());
 
         double importGrid = noExport ? stats.importMWh() * 1000 : meter.importMWh();
         double importSelf = Math.max(stats.importMWh() * 1000 - importGrid, 0);
@@ -99,7 +100,7 @@ public class ReportCalculator {
 
         return new SummaryRow(quarter, yield, consumption, spot,
                 importGrid, importSelf, importGrid * importPriceGrid, importSelf * importPriceSelf,
-                exportGrid, exportSelf, exportRevenueGrid, 0,
+                exportGrid, exportSelf, exportRevenueGrid, second.netMetering() ? 0 : exportSelf * second.exportPrice(),
                 selfConsumed, selfConsumed * importPriceGrid, selfUse);
     }
 }

@@ -133,7 +133,7 @@ export function breakdown(t: Totals): Breakdown {
     ],
     revenue: [
       { label: 'měřená síť', value: t.revenueGrid, note: t.exportGrid > 0.0005 ? `${perKwh(t.revenueGrid, t.exportGrid)} – spotová cena po odečtení poplatku` : undefined },
-      { label: 'druhá přípojka', value: t.revenueSelf, note: t.revenueSelf ? 'za dodávku nad to, co se z ní odebralo' : undefined },
+      { label: 'druhá přípojka', value: t.revenueSelf },
     ],
     balance: [
       { label: 'měřená síť', value: t.balanceGrid, note: `výnos ${money(t.revenueGrid)} − náklady ${money(t.costGrid)}` },

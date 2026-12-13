@@ -8,10 +8,8 @@ import java.util.List;
 /**
  * A month put together: its quarter hours, hours, days and the total.
  *
- * <p>The second supply is settled per day and per month, as SolaxStatistics did: energy sent to
- * it above what was taken is paid at {@code exportPrice}, what was taken is charged at the price
- * of the row's hour (midnight for a day or a month, so the night price), and the month's total
- * also carries the surcharge for taking more than was sent.
+ * <p>Legacy contracts settle the second supply per day and per month, as SolaxStatistics did.
+ * Contracts without netting instead retain the sum of all quarter-hour costs and revenues.
  */
 public record MonthSummary(YearMonth month, List<SummaryRow> quarterHourly, List<SummaryRow> hourly, List<SummaryRow> daily, SummaryRow total) {
 
@@ -23,6 +21,7 @@ public record MonthSummary(YearMonth month, List<SummaryRow> quarterHourly, List
     }
 
     public static List<SummaryRow> settle(List<SummaryRow> rows, ReportProperties.Second second, boolean overflowCharge) {
+        if (!second.netMetering()) return rows;
         return rows.stream().map(row -> {
             double surplus = row.exportSelf() - row.importSelf();
             double exportRevenueSelf = surplus > 0 ? surplus * second.exportPrice() : row.exportRevenueSelf();
@@ -34,6 +33,7 @@ public record MonthSummary(YearMonth month, List<SummaryRow> quarterHourly, List
 
     /** What taking more from the second supply than was sent to it costs on top, 0 when the export covers it. */
     public static double overflowSurcharge(SummaryRow row, ReportProperties.Second second) {
+        if (!second.hasOverflowSurcharge()) return 0;
         double overflow = row.importSelf() - row.exportSelf();
         return overflow > 0 ? overflow * second.overflowPrice() : 0;
     }

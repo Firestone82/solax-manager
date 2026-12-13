@@ -10,13 +10,14 @@ final class TestReports {
     }
 
     static ReportProperties.Second second() {
-        return new ReportProperties.Second(2.1, 1.1, "0-6,19-22", 3.0, 4.5);
+        return new ReportProperties.Second(2.1, 1.1, "0-6,19-22", 3.0, 4.5, true);
     }
 
     static ReportProperties.Tariff tariff() {
         return new ReportProperties.Tariff(7.5, YearMonth.of(2025, 2),
                 List.of(new ReportProperties.DatedPrice(YearMonth.of(2025, 2), 0.5), new ReportProperties.DatedPrice(YearMonth.of(2026, 1), 0.35)),
-                second());
+                second(), List.of(new ReportProperties.SecondPeriod(YearMonth.of(2026, 12),
+                        new ReportProperties.Second(5, 3.5, "0-6,19-22", 0.65, 0, false))));
     }
 
     static ReportProperties properties(String directory) {

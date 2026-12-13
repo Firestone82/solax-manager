@@ -42,6 +42,11 @@ Selenium + Chrome) and the OTE spot prices. The CSVs, JSON summaries and an Exce
 workbook is mailed to `report.mail.recipients`. A failed step mails an error with a screenshot.
 Enable `report.enabled` in one installation only.
 
+The historical second-supply tariff is configured in `report.tariff.second`. Each entry in
+`report.tariff.second-periods` applies from its `from` month until the next entry.
+With `net-metering: false`, the report sums all quarter-hour import costs and export revenue
+without netting or adding a surcharge. The Yearly sheet sums the settled monthly amounts.
+
 ## Dashboard
 
 Overview (live power flow, prices, weather, plan, manual selling/charging and modes),

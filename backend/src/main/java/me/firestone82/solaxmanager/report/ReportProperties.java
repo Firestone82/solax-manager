@@ -1,6 +1,7 @@
 package me.firestone82.solaxmanager.report;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 
 import java.time.YearMonth;
 import java.util.Comparator;
@@ -65,9 +66,20 @@ public record ReportProperties(
      * @param exportSince the first month export to the grid was possible
      * @param exportFees  fee deducted from the spot price of each exported kWh, each one from its
      *                    month until the next takes over
-     * @param second      the second supply ("self" in the exports)
+     * @param second        the historical tariff for the second supply ("self" in the exports)
+     * @param secondPeriods subsequent contracts for that supply, selected by report month
      */
-    public record Tariff(double importPrice, YearMonth exportSince, List<DatedPrice> exportFees, Second second) {
+    public record Tariff(double importPrice, YearMonth exportSince, List<DatedPrice> exportFees,
+                         Second second, List<SecondPeriod> secondPeriods) {
+
+        public Second second(YearMonth month) {
+            if (secondPeriods == null) return second;
+            return secondPeriods.stream()
+                    .filter(period -> !period.from().isAfter(month))
+                    .max(Comparator.comparing(SecondPeriod::from))
+                    .map(SecondPeriod::tariff)
+                    .orElse(second);
+        }
 
         /** The fee in force in the month: the latest one that does not start after it. */
         public double exportFee(YearMonth month) {
@@ -83,15 +95,21 @@ public record ReportProperties(
     public record DatedPrice(YearMonth from, double price) {
     }
 
+    public record SecondPeriod(YearMonth from, Second tariff) {
+    }
+
     /**
-     * The second supply: what its kWh costs by day and by night, what energy sent to it above
-     * what was taken from it is paid, and the surcharge for taking more than was sent in a
-     * month.
+     * A second-supply contract: day/night import, export compensation and optional legacy netting.
      *
      * @param nightHours hours with the night price, as ranges of whole hours: "0-6,19-22" is
      *                   00:00-05:59 and 19:00-21:59
      */
-    public record Second(double dayPrice, double nightPrice, String nightHours, double exportPrice, double overflowPrice) {
+    public record Second(double dayPrice, double nightPrice, String nightHours, double exportPrice,
+                         double overflowPrice, @DefaultValue("true") boolean netMetering) {
+
+        public boolean hasOverflowSurcharge() {
+            return netMetering && overflowPrice > 0;
+        }
 
         public boolean isNight(int hour) {
             for (String range : nightHours.split(",")) {
