@@ -42,8 +42,10 @@ public class ActionLog {
 
     public void record(String module, ActionType type, String title, String detail, boolean success, boolean changed) {
         Instant now = clock.instant();
+        ClientSource source = ClientSource.current().orElse(null);
 
-        String line = "[" + module + "] " + title + (detail == null || detail.isBlank() ? "" : " - " + detail);
+        String line = "[" + module + "] " + title + (detail == null || detail.isBlank() ? "" : " - " + detail)
+                + (source == null ? "" : " (" + source.label() + ")");
         if (!success) {
             log.error(line);
         } else if (changed) {
@@ -54,9 +56,12 @@ public class ActionLog {
 
         try {
             jdbc.sql("""
-                            INSERT INTO action_log (ts, module, type, title, detail, success, changed)
-                            VALUES (?, ?, ?, ?, ?, ?, ?)""")
-                    .params(now.toEpochMilli(), module, type.name(), title, detail, success ? 1 : 0, changed ? 1 : 0)
+                            INSERT INTO action_log (ts, module, type, title, detail, success, changed,
+                                                    source_name, source_device, source_address)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                    .params(now.toEpochMilli(), module, type.name(), title, detail, success ? 1 : 0, changed ? 1 : 0,
+                            source == null ? null : source.name(), source == null ? null : source.device(),
+                            source == null ? null : source.address())
                     .update();
         } catch (Exception e) {
             log.warn("Could not store activity entry: {}", e.getMessage());
@@ -65,7 +70,8 @@ public class ActionLog {
 
     public List<ActionEntry> between(Instant from, Instant to, boolean onlyChanges, int limit) {
         return jdbc.sql("""
-                        SELECT id, ts, module, type, title, detail, success, changed FROM action_log
+                        SELECT id, ts, module, type, title, detail, success, changed,
+                               source_name, source_device, source_address FROM action_log
                         WHERE ts >= ? AND ts < ? AND (? = 0 OR changed = 1 OR success = 0)
                         ORDER BY ts DESC, id DESC LIMIT ?""")
                 .params(from.toEpochMilli(), to.toEpochMilli(), onlyChanges ? 1 : 0, limit)
@@ -77,8 +83,13 @@ public class ActionLog {
                         rs.getString("title"),
                         rs.getString("detail"),
                         rs.getInt("success") == 1,
-                        rs.getInt("changed") == 1))
+                        rs.getInt("changed") == 1,
+                        source(rs.getString("source_name"), rs.getString("source_device"), rs.getString("source_address"))))
                 .list();
+    }
+
+    private static ClientSource source(String name, String device, String address) {
+        return name == null && device == null && address == null ? null : new ClientSource(name, device, address);
     }
 
     public void purgeOlderThan(Instant cutoff) {
