@@ -188,13 +188,14 @@ public class ChargingService {
         if (timer != null) {
             timer.cancel(false);
         }
+        // Closed before the session ends, so the session's end is not logged a second time.
+        plans.updateState(plan.id(), ChargingPlan.State.CANCELLED, reason);
         if (plan.state() == ChargingPlan.State.RUNNING && chargeSession().isPresent()) {
             ControlResult result = remote.exit(ID, reason);
             if (!result.ok()) {
                 actions.failed(ID, ActionType.CHARGE, "Nabíjení se nepodařilo ukončit", result.message());
             }
         }
-        plans.updateState(plan.id(), ChargingPlan.State.CANCELLED, reason);
     }
 
     // ------------------------------------------------------------------ running
@@ -284,8 +285,9 @@ public class ChargingService {
         }
         inverter.currentBatterySoc().ifPresent(soc -> {
             if (soc >= plan.targetSoc()) {
-                ControlResult result = remote.exit(ID, "dosaženo " + plan.targetSoc() + " %");
+                // Closed before the session ends, so the session's end is not logged a second time.
                 plans.updateState(plan.id(), ChargingPlan.State.DONE, "dosaženo " + plan.targetSoc() + " %");
+                ControlResult result = remote.exit(ID, "dosaženo " + plan.targetSoc() + " %");
                 actions.record(ID, ActionType.CHARGE, "Nákup dokončen na " + plan.targetSoc() + " %",
                         "baterie " + soc + " % - " + result.message(), result.ok(), true);
             }
@@ -407,8 +409,9 @@ public class ChargingService {
 
     public List<PlannedAction> plannedActions(LocalDate day) {
         return plans.forDay(day).stream()
-                .filter(plan -> plan.state() != ChargingPlan.State.CANCELLED)
-                .map(plan -> PlannedAction.range(ID, plan.start(), plan.end(), "Nákup – " + stateLabel(plan.state()), plan.reason()))
+                .flatMap(plan -> PlannedAction.window(ID, plan.start(), plan.end(), plan.updatedAt(),
+                        plan.state() == ChargingPlan.State.DONE, plan.state() == ChargingPlan.State.CANCELLED,
+                        "Nákup – " + stateLabel(plan.state()), plan.reason()).stream())
                 .toList();
     }
 

@@ -55,6 +55,8 @@ public class SellingModule extends AbstractModule {
 
     private static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
     private static final Duration MAX_MANUAL_WINDOW = Duration.ofHours(12);
+    /** Percent below the floor past which a single reading is not believed (a check loses ~1.5 % at most). */
+    private static final int IMPLAUSIBLE_DROP = 10;
 
     private final SellingProperties properties;
     private final ExportProperties exportProperties;
@@ -67,6 +69,9 @@ public class SellingModule extends AbstractModule {
     private final TaskScheduler scheduler;
 
     private final Map<Long, ScheduledFuture<?>> timers = new ConcurrentHashMap<>();
+
+    /** A charge read far below the floor at the last check, waiting for the next one to confirm it. */
+    private volatile Integer suspectSoc;
 
     public SellingModule(SellingProperties properties, ExportProperties exportProperties, PriceService prices,
                          InverterService inverter, RemoteControlService remote, SupplyService supply,
@@ -390,14 +395,15 @@ public class SellingModule extends AbstractModule {
             timer.cancel(false);
         }
 
+        // Closed before the session ends, so the session's end is not logged a second time.
+        plans.updateState(plan.id(), SellingPlan.State.CANCELLED, reason);
+
         if (plan.state() == SellingPlan.State.RUNNING) {
             ControlResult result = remote.exit(ID, reason);
             if (!result.ok()) {
                 actions.failed(ID, ActionType.SELL_END, "Prodej se nepodařilo ukončit", result.message());
             }
         }
-
-        plans.updateState(plan.id(), SellingPlan.State.CANCELLED, reason);
     }
 
     // ------------------------------------------------------------------ running
@@ -548,15 +554,31 @@ public class SellingModule extends AbstractModule {
             return;
         }
 
-        int floor = floor(running.getFirst());
-        inverter.currentBatterySoc().ifPresent(soc -> {
-            if (soc <= floor) {
-                boolean reserve = floor == properties.reserve();
-                ControlResult result = remote.exit(ID, reserve ? "dosažena rezerva " + floor + " %" : "dosaženo " + floor + " %");
-                actions.record(ID, ActionType.SELL_END, reserve ? "Prodej ukončen na rezervě" : "Prodej ukončen na " + floor + " %",
-                        "baterie " + soc + " % - " + result.message(), result.ok(), true);
-            }
-        });
+        SellingPlan plan = running.getFirst();
+        int floor = floor(plan);
+        Integer soc = inverter.currentBatterySoc().orElse(null);
+        if (soc == null || soc > floor) {
+            suspectSoc = null;
+            return;
+        }
+
+        // Between two checks the battery loses a few percent at most: a reading far below the
+        // floor is a glitch until the next check reads it too.
+        if (soc < floor - IMPLAUSIBLE_DROP && suspectSoc == null) {
+            suspectSoc = soc;
+            actions.unchanged(ID, "Nepravděpodobné nabití baterie " + soc + " %",
+                    "pod hranicí " + floor + " % - prodej pokračuje, ověří se při další kontrole");
+            return;
+        }
+        suspectSoc = null;
+
+        boolean reserve = floor == properties.reserve();
+        String reason = reserve ? "dosažena rezerva " + floor + " %" : "dosaženo " + floor + " %";
+        // Closed before the session ends, so the session's end is not logged a second time.
+        plans.updateState(plan.id(), SellingPlan.State.DONE, reason);
+        ControlResult result = remote.exit(ID, reason);
+        actions.record(ID, ActionType.SELL_END, reserve ? "Prodej ukončen na rezervě" : "Prodej ukončen na " + floor + " %",
+                "baterie " + soc + " % - " + result.message(), result.ok(), true);
     }
 
     /** Where a window stops selling: its own charge, never below the reserve. */
@@ -604,9 +626,11 @@ public class SellingModule extends AbstractModule {
         }
 
         plans.forDay(day).stream()
-                .filter(plan -> plan.state() != SellingPlan.State.REJECTED && plan.state() != SellingPlan.State.CANCELLED)
-                .forEach(plan -> planned.add(PlannedAction.range(ID, plan.start(), plan.end(),
-                        label(plan) + " – " + stateLabel(plan.state()), plan.reason())));
+                .filter(plan -> plan.state() != SellingPlan.State.REJECTED)
+                .forEach(plan -> PlannedAction.window(ID, plan.start(), plan.end(), plan.updatedAt(),
+                                plan.state() == SellingPlan.State.DONE, plan.state() == SellingPlan.State.CANCELLED,
+                                label(plan) + " – " + stateLabel(plan.state()), plan.reason())
+                        .ifPresent(planned::add));
 
         return planned;
     }

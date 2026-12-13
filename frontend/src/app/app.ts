@@ -1,4 +1,4 @@
-import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, computed, ElementRef, inject, OnDestroy, OnInit, signal, viewChild } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { ProgressDialog } from './components/progress-dialog/progress-dialog';
 import { Toaster } from './components/toaster/toaster';
@@ -11,7 +11,7 @@ import { ThemeService } from './core/theme';
   imports: [ProgressDialog, Toaster, RouterOutlet, RouterLink, RouterLinkActive],
   styleUrl: './app.scss',
   template: `
-    <header class="bar">
+    <header class="bar" #bar>
       <div class="bar-inner">
         <a class="brand" routerLink="/" aria-label="Domácí elektrárna – přehled">
           <img src="icon.svg" alt="" width="34" height="34">
@@ -93,6 +93,10 @@ export class App implements OnInit, OnDestroy {
   private readonly now = signal(Date.now());
   private ticker: ReturnType<typeof setInterval> | null = null;
 
+  /** The bar's height as --bar-height, so headers further down can stick right under it. */
+  private readonly bar = viewChild.required<ElementRef<HTMLElement>>('bar');
+  private barObserver: ResizeObserver | null = null;
+
   /** Time to the next automatic refresh, and how much of the wait is behind. */
   protected readonly countdown = computed(() => {
     const next = this.store.nextRefreshAt();
@@ -110,11 +114,18 @@ export class App implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.store.start();
     this.ticker = setInterval(() => this.now.set(Date.now()), 1000);
+    if (typeof ResizeObserver !== 'undefined') {
+      const bar = this.bar().nativeElement;
+      this.barObserver = new ResizeObserver(() =>
+        document.documentElement.style.setProperty('--bar-height', `${bar.getBoundingClientRect().height}px`));
+      this.barObserver.observe(bar);
+    }
   }
 
   ngOnDestroy(): void {
     this.store.stop();
     if (this.ticker) clearInterval(this.ticker);
+    this.barObserver?.disconnect();
   }
 
   protected refreshNow(): void {

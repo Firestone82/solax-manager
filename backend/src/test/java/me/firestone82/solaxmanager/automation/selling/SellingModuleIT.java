@@ -1,6 +1,9 @@
 package me.firestone82.solaxmanager.automation.selling;
 
 import me.firestone82.solaxmanager.IntegrationTestBase;
+import me.firestone82.solaxmanager.activity.ActionEntry;
+import me.firestone82.solaxmanager.activity.ActionLog;
+import me.firestone82.solaxmanager.automation.core.PlannedAction;
 import me.firestone82.solaxmanager.automation.charging.ChargingPlan;
 import me.firestone82.solaxmanager.automation.charging.ChargingPlanRepository;
 import me.firestone82.solaxmanager.common.Origin;
@@ -41,6 +44,16 @@ class SellingModuleIT extends IntegrationTestBase {
 
     @Autowired
     Clock clock;
+
+    @Autowired
+    ActionLog actions;
+
+    @Autowired
+    me.firestone82.solaxmanager.gpio.SupplyService supply;
+
+    private List<String> titlesSince(Instant from) {
+        return actions.between(from, from.plus(Duration.ofDays(1)), true, 100).stream().map(ActionEntry::title).toList();
+    }
 
     @AfterEach
     void restoreSupply() {
@@ -84,6 +97,103 @@ class SellingModuleIT extends IntegrationTestBase {
 
         assertThat(remote.active()).isEmpty();
         assertThat(plans.findById(plan.id()).orElseThrow().state()).isEqualTo(SellingPlan.State.DONE);
+    }
+
+    @Test
+    void aSaleStoppedAtItsFloorIsLoggedOnce() {
+        simulator.setSoc(80);
+        Instant now = clock.instant();
+        SellingPlan plan = selling.armManual(now, now.plus(Duration.ofHours(1)), 3000, 70);
+        selling.startWindow(plan.id());
+
+        simulator.setSoc(70);
+        selling.guard();
+
+        // not followed by "Prodej skončil" for the same stop
+        assertThat(titlesSince(now)).filteredOn(title -> title.startsWith("Prodej")).containsExactly("Prodej ukončen na 70 %");
+    }
+
+    @Test
+    void aCancelledSaleIsLoggedOnce() {
+        simulator.setSoc(80);
+        Instant now = clock.instant();
+        SellingPlan plan = selling.armManual(now, now.plus(Duration.ofHours(1)));
+        selling.startWindow(plan.id());
+
+        selling.cancel(Origin.MANUAL);
+
+        assertThat(titlesSince(now)).noneMatch(title -> title.startsWith("Prodej skončil")).contains("Prodej zrušen");
+    }
+
+    @Test
+    void aSingleReadingFarBelowTheFloorDoesNotStopTheSale() {
+        simulator.setSoc(65);
+        Instant now = clock.instant();
+        SellingPlan plan = selling.armManual(now, now.plus(Duration.ofHours(1)));
+        selling.startWindow(plan.id());
+
+        simulator.setSoc(4);
+        selling.guard();
+        assertThat(plans.findById(plan.id()).orElseThrow().state()).isEqualTo(SellingPlan.State.RUNNING);
+        assertThat(remote.active()).isPresent();
+
+        // the next reading is plausible again: the glitch is forgotten
+        simulator.setSoc(60);
+        selling.guard();
+        simulator.setSoc(4);
+        selling.guard();
+        assertThat(remote.active()).isPresent();
+
+        // read twice in a row: it is real
+        selling.guard();
+        assertThat(plans.findById(plan.id()).orElseThrow().state()).isEqualTo(SellingPlan.State.DONE);
+        assertThat(remote.active()).isEmpty();
+    }
+
+    @Test
+    void theChartShowsAWindowOnlyAsFarAsItRan() {
+        simulator.setSoc(80);
+        Instant now = clock.instant();
+        SellingPlan plan = selling.armManual(now, now.plus(Duration.ofHours(1)), 3000, 70);
+        selling.startWindow(plan.id());
+        simulator.setSoc(70);
+        selling.guard();
+
+        Instant stoppedAt = plans.findById(plan.id()).orElseThrow().updatedAt();
+        PlannedAction bar = selling.plannedActions(plan.day()).stream()
+                .filter(action -> action.until() != null).findFirst().orElseThrow();
+        assertThat(bar.until()).isEqualTo(stoppedAt).isBefore(plan.end());
+    }
+
+    @Test
+    void aCancelledWindowShowsThePartThatRan() {
+        simulator.setSoc(80);
+        Instant now = clock.instant();
+        SellingPlan ran = selling.armManual(now, now.plus(Duration.ofHours(1)));
+        selling.startWindow(ran.id());
+        selling.cancel(Origin.MANUAL);
+
+        List<PlannedAction> bars = selling.plannedActions(ran.day()).stream().filter(action -> action.until() != null).toList();
+        assertThat(bars).singleElement().satisfies(bar -> {
+            assertThat(bar.title()).contains("zrušeno");
+            assertThat(bar.until()).isBefore(ran.end());
+        });
+
+        // one cancelled before its start never ran - nothing to draw
+        selling.armManual(now.plus(Duration.ofHours(2)), now.plus(Duration.ofHours(3)));
+        selling.cancel(Origin.MANUAL);
+        assertThat(selling.plannedActions(ran.day()).stream().filter(action -> action.until() != null)).hasSize(1);
+    }
+
+    @Test
+    void aBounceOfTheSupplySwitchIsNotAChange() {
+        Instant now = clock.instant();
+        int before = supply.between(now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(1))).size();
+
+        ((SimulatedConnectionSwitch) connectionSwitch).bounce();
+
+        assertThat(supply.between(now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(1)))).hasSize(before);
+        assertThat(titlesSince(now)).noneMatch(title -> title.startsWith("Přepínač přípojky"));
     }
 
     @Test

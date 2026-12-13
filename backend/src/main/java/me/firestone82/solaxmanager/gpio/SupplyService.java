@@ -65,7 +65,13 @@ public class SupplyService {
         return connectionSwitch.isFixed();
     }
 
-    private void onChange(SupplyState state) {
+    private synchronized void onChange(SupplyState state) {
+        // The input can report an edge without a change (contact bounce, a pulse shorter than
+        // the debounce): the supply did not move, so there is nothing to record or re-evaluate.
+        if (last().map(SupplyChange::state).orElse(null) == state) {
+            log.debug("Supply switch reported {} again - no change", state);
+            return;
+        }
         store(state);
         actions.changed(Origin.SUPPLY, ActionType.SUPPLY_CHANGE, "Přepínač přípojky: " + state.label(),
                 "GPIO " + state + (connectionSwitch.isFixed() ? " (bez GPIO)" : ""));
