@@ -58,6 +58,16 @@ nav a {
 }
 
 nav a svg,
+.theme svg {
+  width: 1.15rem;
+  height: 1.15rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .device {
   display: inline-flex;
   align-items: center;
@@ -102,21 +112,12 @@ nav a svg,
   stroke-linejoin: round;
 }
 
-/* A phone has no room for the name next to the switches - the icon opens it. */
-@media (max-width: 480px) {
+/* Next to the navigation the name fits only on a wide screen - otherwise the icon opens it,
+   and the name is in its tooltip. */
+@media (max-width: 1180px) {
   .device span {
     display: none;
   }
-}
-
-.theme svg {
-  width: 1.15rem;
-  height: 1.15rem;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 nav a:hover {
@@ -306,8 +307,9 @@ main {
   font-weight: 600;
 }
 
-/* Narrow: brand and the switches on top, the navigation as a full row under them. */
-@media (max-width: 760px) {
+/* Narrow: brand and the switches on top, the navigation as a full row under them - in one row
+   the switches would push the bar wider than the screen. */
+@media (max-width: 960px) {
   .bar-inner {
     flex-wrap: wrap;
     gap: 0.5rem 0.75rem;
