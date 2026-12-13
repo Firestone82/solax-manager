@@ -1,6 +1,8 @@
 package me.firestone82.solaxmanager.automation.charging;
 
 import me.firestone82.solaxmanager.IntegrationTestBase;
+import me.firestone82.solaxmanager.activity.ActionEntry;
+import me.firestone82.solaxmanager.activity.ActionLog;
 import me.firestone82.solaxmanager.automation.selling.SellingModule;
 import me.firestone82.solaxmanager.common.Origin;
 import me.firestone82.solaxmanager.inverter.control.RemoteControlService;
@@ -38,6 +40,9 @@ class ChargingServiceIT extends IntegrationTestBase {
 
     @Autowired
     PriceService prices;
+
+    @Autowired
+    ActionLog actions;
 
     @Test
     void aWindowStartsAChargeByRemoteControl() {
@@ -108,6 +113,22 @@ class ChargingServiceIT extends IntegrationTestBase {
 
         assertThat(cancelled.orElseThrow().state()).isEqualTo(ChargingPlan.State.CANCELLED);
         assertThat(remote.active()).isEmpty();
+    }
+
+    @Test
+    void aChargeEndedAtItsTargetIsLoggedOnce() {
+        simulator.setSoc(80);
+        Instant now = clock.instant();
+        ChargingPlan plan = charging.arm(now, now.plus(Duration.ofHours(1)), 3000, 90, Origin.MANUAL);
+        charging.startWindow(plan.id());
+
+        simulator.setSoc(90);
+        charging.guard();
+
+        assertThat(remote.active()).isEmpty();
+        assertThat(actions.between(now, now.plus(Duration.ofDays(1)), true, 100)).extracting(ActionEntry::title)
+                .contains("Nákup dokončen na 90 %")
+                .noneMatch(title -> title.startsWith("Nákup skončil"));
     }
 
     @Test
