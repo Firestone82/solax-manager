@@ -1,14 +1,16 @@
-import { Component, computed, ElementRef, inject, OnDestroy, OnInit, signal, viewChild } from '@angular/core';
+import { Component, computed, effect, ElementRef, inject, OnDestroy, OnInit, signal, viewChild } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { DeviceDialog } from './components/device-dialog/device-dialog';
 import { ProgressDialog } from './components/progress-dialog/progress-dialog';
 import { Toaster } from './components/toaster/toaster';
 import { DashboardStore } from './core/dashboard.store';
+import { DeviceService } from './core/device';
 import { clock } from './core/format';
 import { ThemeService } from './core/theme';
 
 @Component({
   selector: 'app-root',
-  imports: [ProgressDialog, Toaster, RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [DeviceDialog, ProgressDialog, Toaster, RouterOutlet, RouterLink, RouterLinkActive],
   styleUrl: './app.scss',
   template: `
     <header class="bar" #bar>
@@ -54,6 +56,12 @@ import { ThemeService } from './core/theme';
               <span>{{ c.seconds }} s</span>
             </button>
           }
+          <button type="button" class="device" (click)="deviceDialog().open()"
+                  [title]="device.name() ? 'Toto zařízení: ' + device.name() + ' – kliknutím přejmenuješ' : 'Pojmenovat toto zařízení'"
+                  [attr.aria-label]="device.name() ? 'Zařízení ' + device.name() + ', přejmenovat' : 'Pojmenovat toto zařízení'">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="13" height="10" rx="1.5" /><path d="M7 18h5M9.5 14v4" /><rect x="17" y="9" width="5" height="11" rx="1.2" /></svg>
+            <span>{{ device.name() ?? 'Pojmenovat' }}</span>
+          </button>
           <button type="button" class="theme" (click)="theme.toggle()"
                   [attr.aria-label]="theme.theme() === 'dark' ? 'Přepnout na světlý motiv' : 'Přepnout na tmavý motiv'"
                   [title]="theme.theme() === 'dark' ? 'Světlý motiv' : 'Tmavý motiv'">
@@ -74,12 +82,23 @@ import { ThemeService } from './core/theme';
       <router-outlet />
     </main>
     <app-progress-dialog />
+    <app-device-dialog />
     <app-toaster />
   `,
 })
 export class App implements OnInit, OnDestroy {
   protected readonly store = inject(DashboardStore);
   protected readonly theme = inject(ThemeService);
+  protected readonly device = inject(DeviceService);
+  protected readonly deviceDialog = viewChild.required(DeviceDialog);
+
+  /** An unnamed browser is asked for a name once the dashboard knows changes can be made from it. */
+  private readonly askForName = effect(() => {
+    if (this.store.config()?.allowControl) {
+      this.deviceDialog().askIfUnnamed();
+      this.askForName.destroy();
+    }
+  });
 
   /** Whether the dashboard is getting data, and how fresh it is. */
   protected readonly status = computed(() => {
