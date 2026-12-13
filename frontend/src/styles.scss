@@ -421,15 +421,36 @@ select {
   font-size: var(--step--1);
 }
 
+input[type='text'],
 input[type='number'],
 input[type='time'],
 select {
+  box-sizing: border-box;
   min-height: 2.5rem;
   padding: 0.35rem 0.6rem;
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
   background: var(--surface-sunk);
   width: 100%;
+  transition: border-color 120ms, background-color 120ms, box-shadow 120ms;
+}
+
+input[type='text']::placeholder {
+  color: var(--faint);
+}
+
+input[type='text']:hover,
+input[type='number']:hover {
+  border-color: var(--line-strong);
+}
+
+/* Typing in a field: the field itself says so, the outline is for the keyboard. */
+input[type='text']:focus,
+input[type='number']:focus {
+  outline: none;
+  border-color: var(--accent);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 label {
