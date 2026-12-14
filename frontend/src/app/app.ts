@@ -3,6 +3,7 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { DeviceDialog } from './components/device-dialog/device-dialog';
 import { ProgressDialog } from './components/progress-dialog/progress-dialog';
 import { Toaster } from './components/toaster/toaster';
+import { newAlerts } from './core/anomalies';
 import { DashboardStore } from './core/dashboard.store';
 import { DeviceService } from './core/device';
 import { clock } from './core/format';
@@ -25,9 +26,12 @@ import { ThemeService } from './core/theme';
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z" /></svg>
             Přehled
           </a>
-          <a routerLink="/statistiky" routerLinkActive="active">
+          <a routerLink="/statistiky" routerLinkActive="active" [title]="alerts()?.title ?? ''">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>
             Statistiky
+            @if (alerts(); as a) {
+              <span class="badge" [class.warn]="a.warning">{{ a.count }}<span class="visually-hidden">, {{ a.title }}</span></span>
+            }
           </a>
           <a routerLink="/reporty" routerLinkActive="active">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5M10 13h6M10 17h6" /></svg>
@@ -98,6 +102,17 @@ export class App implements OnInit, OnDestroy {
       this.deviceDialog().askIfUnnamed();
       this.askForName.destroy();
     }
+  });
+
+  /** Odd behaviour of the battery not seen yet, shown on the statistics tab. */
+  protected readonly alerts = computed(() => {
+    const unseen = this.store.unseenAnomalies();
+    if (!unseen.length) return null;
+    return {
+      count: unseen.length,
+      warning: unseen[0].severity === 'WARNING',
+      title: `${newAlerts(unseen.length)} na neobvyklé chování baterie`,
+    };
   });
 
   /** Whether the dashboard is getting data, and how fresh it is. */

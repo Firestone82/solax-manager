@@ -120,6 +120,23 @@ nav a svg,
   }
 }
 
+/* odd behaviour of the battery not seen yet */
+.badge {
+  min-width: 1.2rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 999px;
+  background: var(--sun-ink);
+  color: var(--surface);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.1rem;
+  text-align: center;
+}
+
+.badge.warn {
+  background: var(--danger);
+}
+
 nav a:hover {
   color: var(--ink);
   background: var(--surface-sunk);
@@ -335,9 +352,17 @@ main {
 /* Four destinations on a phone: the icon above a smaller label, so none of them wraps. */
 @media (max-width: 480px) {
   nav a {
+    position: relative;
     flex-direction: column;
     gap: 0.15rem;
     padding: 0.4rem 0.2rem;
     font-size: 0.72rem;
+  }
+
+  /* on the icon's corner, not under the label */
+  .badge {
+    position: absolute;
+    top: 0.1rem;
+    left: calc(50% + 0.35rem);
   }
 }

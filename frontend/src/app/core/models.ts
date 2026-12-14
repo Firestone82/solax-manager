@@ -146,6 +146,8 @@ export interface Overview {
   lastModeChange: ModeChange | null;
   /** Rebuilt from the records of a past moment rather than read now. */
   history: boolean;
+  /** Odd behaviour of the battery in the last 7 days (whatever moment is shown) - what the statistics tab counts. */
+  anomalies: Anomaly[];
 }
 
 export interface PriceSlot {
@@ -298,6 +300,33 @@ export interface StatsRange {
   to: string;
   days: DailyStats[];
   currency: string;
+  /** Odd behaviour of the battery, oldest first. */
+  anomalies: Anomaly[];
+  /** The capacity each checked day's charging and discharging implied. */
+  battery: BatteryDay[];
+  /** Nominal battery capacity, kWh. */
+  batteryCapacity: number;
+  checksEnabled: boolean;
+}
+
+export type AnomalyKind = 'SOC_JUMP' | 'CAPACITY' | 'CHARGE_IDLE' | 'DISCHARGE_IDLE' | 'TEMPERATURE';
+
+/** Something odd the statistics found in a day's samples. */
+export interface Anomaly {
+  day: string;
+  kind: AnomalyKind;
+  severity: 'INFO' | 'WARNING';
+  start: string;
+  end: string;
+  title: string;
+  detail: string;
+}
+
+/** kWh per 100 % of charge a day's charging and discharging implied; null when the battery moved too little. */
+export interface BatteryDay {
+  day: string;
+  chargeCapacity: number | null;
+  dischargeCapacity: number | null;
 }
 
 export interface Sample {

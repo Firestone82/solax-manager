@@ -1,4 +1,5 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
+import { anomalyKey, parseSeen, unseenAnomalies } from './anomalies';
 import { ApiService } from './api.service';
 import { addDays, setZone, today } from './format';
 import { ActionEntry, AppConfig, ChargingState, Overview, Plan, Prices, SellingState, Timeline, Weather } from './models';
@@ -51,6 +52,11 @@ export class DashboardStore {
 
   readonly onlyChanges = signal<boolean>(stored('actions.onlyChanges', 'true') === 'true');
   readonly actionLimit = signal<number>(Number(stored('actions.limit', '20')));
+
+  /** Anomalies seen on the statistics page on this device, by {@link anomalyKey}. */
+  private readonly seenAnomalies = signal<ReadonlySet<string>>(parseSeen(stored('anomalies.seen', '[]')));
+  /** The last week's odd behaviour of the battery not seen yet - counted on the statistics tab. */
+  readonly unseenAnomalies = computed(() => unseenAnomalies(this.overview()?.anomalies ?? [], this.seenAnomalies()));
 
   readonly controllable = computed(() => this.config()?.allowControl ?? false);
   /** The earliest day anything was recorded. */
@@ -109,6 +115,18 @@ export class DashboardStore {
   boost(): void {
     this.fastUntil.set(Date.now() + FAST_MINUTES * 60_000);
     if (this.started) this.schedule();
+  }
+
+  /** The statistics page is open: everything the last week found counts as seen. */
+  markAnomaliesSeen(): void {
+    const recent = this.overview()?.anomalies;
+    if (!recent) return;
+    // only the last week's are kept - older ones never come back
+    const keys = new Set(recent.map(anomalyKey));
+    const seen = this.seenAnomalies();
+    if (keys.size === seen.size && [...keys].every((k) => seen.has(k))) return;
+    this.seenAnomalies.set(keys);
+    remember('anomalies.seen', JSON.stringify([...keys]));
   }
 
   /** Refreshes at once and starts the wait for the next one anew. */
