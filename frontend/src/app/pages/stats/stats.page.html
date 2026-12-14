@@ -40,6 +40,55 @@
   }
 </section>
 
+@if (loaded() && checksEnabled()) {
+  <section class="panel" aria-labelledby="anomalies-title">
+    <header class="head">
+      <h2 id="anomalies-title">Neobvyklé chování baterie</h2>
+      @if (anomalies().length) {
+        <div class="anomaly-counts">
+          @if (anomalyCounts().warnings) {
+            <span class="pill bad">{{ anomalyCounts().warnings }} výrazn{{ anomalyCounts().warnings === 1 ? 'é' : anomalyCounts().warnings <= 4 ? 'á' : 'ých' }}</span>
+          }
+          @if (anomalyCounts().notices) {
+            <span class="pill warn">{{ anomalyCounts().notices }} mírn{{ anomalyCounts().notices === 1 ? 'é' : anomalyCounts().notices <= 4 ? 'á' : 'ých' }}</span>
+          }
+        </div>
+      }
+    </header>
+
+    @if (anomalies().length) {
+      <ul class="anomalies">
+        @for (a of anomalyList(); track a.kind + a.start) {
+          <li [class.warning]="a.severity === 'WARNING'">
+            <button type="button" (click)="showAnomaly(a)" title="Ukázat v průběhu dne">
+              <span class="a-mark" aria-hidden="true">!</span>
+              <span class="a-when">{{ fmt.shortDay(a.day) }} {{ fmt.time(a.start) }}</span>
+              <span class="a-text">
+                <span class="a-title">{{ a.title }}<span class="visually-hidden">{{ a.severity === 'WARNING' ? ' (výrazné)' : ' (mírné)' }}</span></span>
+                <span class="a-detail">{{ a.detail }}</span>
+              </span>
+            </button>
+          </li>
+        }
+      </ul>
+      @if (anomalies().length > anomalyPreview) {
+        <button type="button" class="btn small more" (click)="allAnomalies.set(!allAnomalies())" [attr.aria-expanded]="allAnomalies()">
+          {{ allAnomalies() ? 'Jen posledních ' + anomalyPreview : 'Všech ' + anomalies().length + ' za období' }}
+        </button>
+      }
+    } @else {
+      <p class="muted">Za vybrané období nic neobvyklého.</p>
+    }
+    <p class="note small muted">
+      Nabití baterie se porovnává s energií, která do ní šla nebo z ní odešla – {{ fmt.num2(batteryCapacity() / 10) }} kWh je 10 %
+      z {{ fmt.num1(batteryCapacity()) }} kWh. Nevyvážené články se prozradí skokem nabití u plné nebo prázdné baterie, kdy si ho
+      BMS přepočítá, a nabíjením nebo vybíjením, které nabití posune víc či méně, než by mělo. Hlídá se i baterie, která v režimu
+      Vlastní spotřeba stojí, když by měla nabíjet nebo vybíjet, a její teplota. Skončené dny se kontrolují po půlnoci, dnešek
+      průběžně; kliknutím na upozornění se ukáže průběh toho dne.
+    </p>
+  </section>
+}
+
 <section class="panel" appChartFrame>
   <header class="card-head">
     <h2>Energie po dnech</h2>
@@ -50,7 +99,7 @@
   <app-legend [items]="energyLegend" [(hidden)]="energyHidden" />
 </section>
 
-<section class="panel" appChartFrame>
+<section class="panel curve" appChartFrame id="stats-curve">
   <header class="head">
     <h2>{{ curveTitle() }}</h2>
     <div class="curve-controls">
@@ -97,6 +146,24 @@
   </section>
 </div>
 
+@if (checksEnabled()) {
+  <section class="panel" appChartFrame>
+    <header class="card-head">
+      <h2>Kapacita baterie podle měření <span class="muted h-note">jmenovitě {{ fmt.num1(batteryCapacity()) }} kWh</span></h2>
+      <app-chart-expand />
+    </header>
+    <app-bar-chart [categories]="categories()" [series]="capacitySeries()" [hidden]="capacityHidden()" [format]="formatKwh"
+                   [tickFormat]="tickKwh" label="Kapacita baterie podle nabíjení a vybíjení po dnech"
+                   empty="Za toto období se baterie nenabila ani nevybila dost na to, aby šla kapacita odhadnout." />
+    <app-legend [items]="capacityLegend" [(hidden)]="capacityHidden" />
+    <p class="note small muted">
+      Kolik kWh odpovídá 100 % nabití podle toho, kolik energie do baterie šlo nebo z ní odešlo a o kolik se přitom nabití posunulo
+      (den, kdy se posunulo aspoň o 20 %). Využitelná kapacita bývá o něco menší než jmenovitá – důležité je, jestli časem neklesá
+      nebo jestli se nabíjení a vybíjení nerozcházejí.
+    </p>
+  </section>
+}
+
 @if (days().length) {
   <section class="panel">
     <h2>Dny</h2>
@@ -114,6 +181,9 @@
             <th scope="col">Prodej baterie</th>
             <th scope="col">Nákup</th>
             <th scope="col">Baterie</th>
+            @if (checksEnabled()) {
+              <th scope="col">Upozornění</th>
+            }
           </tr>
         </thead>
         <tbody>
@@ -129,6 +199,13 @@
               <td>{{ d.soldKwh > 0 ? fmt.money(d.soldRevenue) : '–' }}</td>
               <td>{{ fmt.money(d.importCost) }}</td>
               <td>{{ d.minSoc ?? '–' }}–{{ d.maxSoc ?? '–' }} %</td>
+              @if (checksEnabled()) {
+                @if (anomaliesByDay().get(d.day); as found) {
+                  <td [class.bad]="found.warning" [class.warn]="!found.warning">{{ found.count }}</td>
+                } @else {
+                  <td class="muted">–</td>
+                }
+              }
             </tr>
           }
         </tbody>

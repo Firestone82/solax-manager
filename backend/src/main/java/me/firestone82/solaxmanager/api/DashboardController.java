@@ -36,6 +36,8 @@ import me.firestone82.solaxmanager.prices.PriceSlot;
 import me.firestone82.solaxmanager.season.CzechHolidays;
 import me.firestone82.solaxmanager.season.Season;
 import me.firestone82.solaxmanager.season.SeasonService;
+import me.firestone82.solaxmanager.stats.Anomaly;
+import me.firestone82.solaxmanager.stats.AnomalyService;
 import me.firestone82.solaxmanager.stats.DailyStats;
 import me.firestone82.solaxmanager.stats.StatsService;
 import me.firestone82.solaxmanager.weather.WeatherHour;
@@ -92,6 +94,7 @@ public class DashboardController {
     private final WeatherProperties weatherProperties;
     private final ModeService modes;
     private final ChargingService charging;
+    private final AnomalyService anomalies;
 
     public DashboardController(Clock clock, AppProperties app, DashboardProperties dashboard, InverterService inverter,
                                RemoteControlService remote, RemoteSessionRepository sessions,
@@ -102,7 +105,8 @@ public class DashboardController {
                                WriteBudget budget, ModbusGateway modbusGateway, List<AutomationModule> modules,
                                ModbusProperties modbusProperties, SolaxCloudProperties cloudProperties,
                                GpioProperties gpioProperties, PriceProperties priceProperties,
-                               WeatherProperties weatherProperties, ModeService modes, ChargingService charging) {
+                               WeatherProperties weatherProperties, ModeService modes, ChargingService charging,
+                               AnomalyService anomalies) {
         this.clock = clock;
         this.app = app;
         this.dashboard = dashboard;
@@ -130,6 +134,7 @@ public class DashboardController {
         this.weatherProperties = weatherProperties;
         this.modes = modes;
         this.charging = charging;
+        this.anomalies = anomalies;
     }
 
     // ------------------------------------------------------------------ config
@@ -193,10 +198,20 @@ public class DashboardController {
                           RemoteSession window) {
     }
 
+    /** @param anomalies odd behaviour of the battery in the last {@link #RECENT_ANOMALY_DAYS} days, whatever moment is shown */
     public record OverviewDto(Instant time, InverterDto inverter, ModeDto mode, SupplyState supply, String supplyLabel,
                               boolean supplyFixed, PriceDto price, WeatherNowDto weather, RemoteSession session,
                               SellingPlan selling, BudgetDto modbusBudget, ConnectivityDto connectivity,
-                              CalendarDto calendar, DailyStats today, ModeChange lastModeChange, boolean history) {
+                              CalendarDto calendar, DailyStats today, ModeChange lastModeChange, boolean history,
+                              List<Anomaly> anomalies) {
+    }
+
+    /** How far back the overview reports odd behaviour - what the statistics tab counts as new. */
+    static final int RECENT_ANOMALY_DAYS = 7;
+
+    private List<Anomaly> recentAnomalies() {
+        LocalDate today = LocalDate.now(clock);
+        return anomalies.between(today.minusDays(RECENT_ANOMALY_DAYS - 1), today);
     }
 
     /**
@@ -253,7 +268,8 @@ public class DashboardController {
                 new CalendarDto(seasons.seasonOf(today), seasons.isDayOff(today), CzechHolidays.name(today).orElse(null)),
                 stats.forDay(today).orElse(DailyStats.empty(today)),
                 modeChanges.last().orElse(null),
-                false);
+                false,
+                recentAnomalies());
     }
 
     /**
@@ -312,7 +328,8 @@ public class DashboardController {
                 new CalendarDto(seasons.seasonOf(day), seasons.isDayOff(day), CzechHolidays.name(day).orElse(null)),
                 stats.forDay(day).orElse(DailyStats.empty(day)),
                 lastChange.orElse(null),
-                true);
+                true,
+                recentAnomalies());
     }
 
     private static boolean runningAt(RemoteSession session, Instant at) {
@@ -507,14 +524,22 @@ public class DashboardController {
 
     // ------------------------------------------------------------------ statistics
 
-    public record StatsDto(LocalDate from, LocalDate to, List<DailyStats> days, String currency) {
+    /**
+     * @param anomalies       odd behaviour of the battery, oldest first
+     * @param battery         the capacity each checked day's charging and discharging implied
+     * @param batteryCapacity the nominal capacity, kWh
+     * @param checksEnabled   whether the days are checked at all
+     */
+    public record StatsDto(LocalDate from, LocalDate to, List<DailyStats> days, String currency, List<Anomaly> anomalies,
+                           List<AnomalyService.BatteryDay> battery, double batteryCapacity, boolean checksEnabled) {
     }
 
     @GetMapping("/stats/daily")
     public StatsDto daily(@RequestParam(required = false) LocalDate from, @RequestParam(required = false) LocalDate to) {
         LocalDate end = to == null ? LocalDate.now(clock) : to;
         LocalDate start = from == null ? end.minusDays(29) : from;
-        return new StatsDto(start, end, stats.between(start, end), dashboard.currency());
+        return new StatsDto(start, end, stats.between(start, end), dashboard.currency(), anomalies.between(start, end),
+                anomalies.capacities(start, end), anomalies.batteryCapacity(), anomalies.isEnabled());
     }
 
     @GetMapping("/stats/samples")

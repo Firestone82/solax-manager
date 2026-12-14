@@ -1,4 +1,4 @@
-import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, computed, effect, inject, OnDestroy, OnInit, signal, untracked } from '@angular/core';
 import { BarCategory, BarChart, BarSeries } from '../../components/bar-chart/bar-chart';
 import { DayPicker } from '../../components/day-picker/day-picker';
 import { ChartExpand } from '../../components/chart-expand/chart-expand';
@@ -9,7 +9,7 @@ import { ApiService } from '../../core/api.service';
 import { DashboardStore, remember, stored } from '../../core/dashboard.store';
 import { addDays, dayLabel, getZone, kwh, money, num1, num2, percent, power, shortDay, time, today } from '../../core/format';
 import { hiddenSeries, LegendItem } from '../../core/legend';
-import { DailyStats, Sample } from '../../core/models';
+import { Anomaly, BatteryDay, DailyStats, Sample } from '../../core/models';
 import { zonedToIso } from '../../core/zoned';
 import { curvePoints } from './curve';
 import { summarize } from './stats-summary';
@@ -42,6 +42,12 @@ export class StatsPage implements OnInit, OnDestroy {
   protected readonly ranges = [7, 30, 90, 365];
   protected readonly range = signal(30);
   protected readonly days = signal<DailyStats[]>([]);
+  protected readonly anomalies = signal<Anomaly[]>([]);
+  protected readonly batteryDays = signal<BatteryDay[]>([]);
+  protected readonly batteryCapacity = signal(0);
+  protected readonly checksEnabled = signal(false);
+  /** The whole list of anomalies, not just the latest. */
+  protected readonly allAnomalies = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly loaded = signal(false);
 
@@ -57,8 +63,14 @@ export class StatsPage implements OnInit, OnDestroy {
   protected readonly batteryHidden = hiddenSeries('stats.battery');
   protected readonly curveHidden = hiddenSeries('stats.curve');
 
-  protected readonly fmt = { kwh, money, percent, power, shortDay, time };
+  protected readonly fmt = { kwh, money, num1, num2, percent, power, shortDay, time };
   protected readonly today = today;
+
+  /** While the page is open, what the tab counts as new has been seen. */
+  private readonly seeAnomalies = effect(() => {
+    this.store.overview();
+    untracked(() => this.store.markAnomaliesSeen());
+  });
 
   private timer: ReturnType<typeof setInterval> | null = null;
   /** The day that was "today" at the last refresh, to follow midnight. */
@@ -96,6 +108,10 @@ export class StatsPage implements OnInit, OnDestroy {
     try {
       const stats = await this.api.dailyStats(today(-(this.range() - 1)), today());
       this.days.set(stats.days);
+      this.anomalies.set(stats.anomalies);
+      this.batteryDays.set(stats.battery);
+      this.batteryCapacity.set(stats.batteryCapacity);
+      this.checksEnabled.set(stats.checksEnabled);
       this.error.set(null);
     } catch (e) {
       this.error.set((e as Error).message);
@@ -151,6 +167,52 @@ export class StatsPage implements OnInit, OnDestroy {
     { key: 'maxSoc', label: 'nejvyšší nabití', color: 'var(--success)' },
     { key: 'minSoc', label: 'nejnižší nabití', color: 'var(--warning)' },
   ];
+
+  // ---------------------------------------------------------------- odd behaviour of the battery
+
+  /** How many are shown before "show all". */
+  protected readonly anomalyPreview = 6;
+
+  /** The newest first. */
+  protected readonly anomalyList = computed(() => {
+    const list = this.anomalies().slice().reverse();
+    return this.allAnomalies() ? list : list.slice(0, this.anomalyPreview);
+  });
+
+  protected readonly anomalyCounts = computed(() => {
+    const warnings = this.anomalies().filter((a) => a.severity === 'WARNING').length;
+    return { warnings, notices: this.anomalies().length - warnings };
+  });
+
+  /** Anomalies of each day, for the table. */
+  protected readonly anomaliesByDay = computed(() => {
+    const byDay = new Map<string, { count: number; warning: boolean }>();
+    for (const a of this.anomalies()) {
+      const day = byDay.get(a.day) ?? { count: 0, warning: false };
+      byDay.set(a.day, { count: day.count + 1, warning: day.warning || a.severity === 'WARNING' });
+    }
+    return byDay;
+  });
+
+  /** Shows the day of an anomaly in the course of a day. */
+  protected async showAnomaly(a: Anomaly): Promise<void> {
+    document.getElementById('stats-curve')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (this.curveDay() !== a.day) await this.setCurveDay(a.day);
+  }
+
+  protected readonly capacitySeries = computed<BarSeries[]>(() => {
+    const byDay = new Map(this.batteryDays().map((b) => [b.day, b]));
+    const values = (key: 'chargeCapacity' | 'dischargeCapacity') => this.series().map((s) => byDay.get(s.day)?.[key] ?? null);
+    return [
+      { key: 'charge', label: 'při nabíjení', color: 'var(--success)', values: values('chargeCapacity') },
+      { key: 'discharge', label: 'při vybíjení', color: 'var(--battery-out)', values: values('dischargeCapacity') },
+    ];
+  });
+  protected readonly capacityLegend: LegendItem[] = [
+    { key: 'charge', label: 'podle nabíjení', color: 'var(--success)' },
+    { key: 'discharge', label: 'podle vybíjení', color: 'var(--battery-out)' },
+  ];
+  protected readonly capacityHidden = hiddenSeries('stats.capacity');
 
   protected readonly formatKwh = (v: number) => `${num1(v)} kWh`;
   protected readonly formatMoney = (v: number) => money(v);
