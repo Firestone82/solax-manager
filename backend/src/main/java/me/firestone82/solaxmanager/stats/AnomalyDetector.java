@@ -7,8 +7,6 @@ import me.firestone82.solaxmanager.stats.Anomaly.Severity;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -52,8 +50,6 @@ public class AnomalyDetector {
     /** Below this the battery counts as cold, which limits its current - said with an idle battery. */
     private static final double COLD = 10;
 
-    private static final DateTimeFormatter HOURS = DateTimeFormatter.ofPattern("HH:mm");
-
     /** What the checks need of one sample; {@code null} where the inverter did not report it. */
     public record Point(Instant ts, Integer soc, Double battery, Double temperature, Double grid, WorkMode workMode,
                         Boolean remote) {
@@ -75,11 +71,9 @@ public class AnomalyDetector {
     }
 
     private final AnomalyProperties properties;
-    private final DateTimeFormatter hours;
 
-    public AnomalyDetector(AnomalyProperties properties, ZoneId zone) {
+    public AnomalyDetector(AnomalyProperties properties) {
         this.properties = properties;
-        this.hours = HOURS.withZone(zone);
     }
 
     public Result check(LocalDate day, List<Point> samples, List<Busy> busy) {
@@ -176,68 +170,131 @@ public class AnomalyDetector {
         return new Window(from, to, start, s.get(to).soc(), model - start, kwh);
     }
 
+    /**
+     * The SOC running away from the energy. A window of {@code soc-jump.window} where it went
+     * further than the energy explains finds it; overlapping ones the same way are one event,
+     * which is then measured as a whole - a BMS correcting the charge near full often takes 20
+     * minutes, at a pace a single window only just notices.
+     */
     private List<Anomaly> jumps(LocalDate day, List<Point> s, double[] step) {
         int points = properties.socJump().points();
         Duration length = properties.socJump().window();
         List<Anomaly> found = new ArrayList<>();
 
-        Window best = null;
-        // a reported jump stays inside the sliding window for a while - it must not be reported again
-        Instant reportedUntil = null;
-        double reportedSign = 0;
-
+        int from = -1;
+        int to = -1;
+        double sign = 0;
+        // where the last event ended - the next one does not reach back into it
+        int floor = 0;
         int j = 0;
         for (int i = 1; i < s.size(); i++) {
             while (Duration.between(s.get(j).ts(), s.get(i).ts()).compareTo(length) > 0) {
                 j++;
             }
-            Window w = j < i ? window(s, step, j, i) : null;
-            boolean jump = w != null && w.isJump(points)
-                    && !(reportedUntil != null && Math.signum(w.unexplained()) == reportedSign
-                    && s.get(j).ts().isBefore(reportedUntil));
-
-            if (jump && (best == null || Math.signum(w.unexplained()) == Math.signum(best.unexplained()))) {
-                // the first window that holds the whole jump; later ones hold it too, with noise
-                if (best == null || Math.abs(w.unexplained()) > Math.abs(best.unexplained()) + 0.5) {
-                    best = w;
-                }
+            if (j == i) {
                 continue;
             }
-            if (best != null) {
-                Window tight = tighten(s, step, best);
-                found.add(jump(day, s, tight));
-                reportedUntil = s.get(tight.to()).ts();
-                reportedSign = Math.signum(tight.unexplained());
-                best = jump ? w : null;
+            Window w = window(s, step, j, i);
+            if (!w.isJump(points)) {
+                continue;
             }
+            double direction = Math.signum(w.unexplained());
+            if (from >= 0 && direction == sign && j <= to) {
+                to = i;
+                continue;
+            }
+            if (from >= 0) {
+                Window event = measure(s, step, from, to, sign, floor);
+                found.add(jump(day, s, event));
+                floor = event.to();
+            }
+            from = Math.max(j, floor);
+            to = i;
+            sign = direction;
         }
-        if (best != null) {
-            found.add(jump(day, s, tighten(s, step, best)));
+        if (from >= 0) {
+            found.add(jump(day, s, measure(s, step, from, to, sign, floor)));
         }
         return found;
     }
 
-    /** The shortest window that still holds (nearly) the whole jump - when it happened. */
-    private Window tighten(List<Point> s, double[] step, Window w) {
-        Window tight = w;
-        for (int from = w.from() + 1; from < w.to(); from++) {
-            Window shorter = window(s, step, from, w.to());
-            if (Math.signum(shorter.unexplained()) != Math.signum(w.unexplained())
-                    || Math.abs(shorter.unexplained()) < Math.abs(w.unexplained()) - 1) {
+    /**
+     * The whole event around the windows that showed it: up to two windows further either way, the
+     * stretch over which the SOC got furthest from the energy, cut to where it began and ended.
+     */
+    private Window measure(List<Point> s, double[] step, int from, int to, double sign, int floor) {
+        Duration length = properties.socJump().window().multipliedBy(2);
+        int a = from;
+        while (a > floor && Duration.between(s.get(a - 1).ts(), s.get(from).ts()).compareTo(length) <= 0) {
+            a--;
+        }
+        int b = to;
+        while (b < s.size() - 1 && Duration.between(s.get(to).ts(), s.get(b + 1).ts()).compareTo(length) <= 0) {
+            b++;
+        }
+
+        // the stretch with the most unexplained movement (the largest sum of the steps' residuals)
+        double most = Double.NEGATIVE_INFINITY;
+        double sum = 0;
+        int start = a;
+        int bestFrom = from;
+        int bestTo = to;
+        for (int k = a + 1; k <= b; k++) {
+            if (sum <= 0) {
+                sum = 0;
+                start = k - 1;
+            }
+            sum += sign * residual(s, step, k);
+            if (sum > most) {
+                most = sum;
+                bestFrom = start;
+                bestTo = k;
+            }
+        }
+        return tighten(s, step, bestFrom, bestTo, sign);
+    }
+
+    /** How much further the SOC moved from sample k-1 to k than the energy explains (which stops at 0 and 100). */
+    private static double residual(List<Point> s, double[] step, int k) {
+        int before = s.get(k - 1).soc();
+        double expected = Math.max(0, Math.min(100, before + step[k])) - before;
+        return s.get(k).soc() - before - expected;
+    }
+
+    /**
+     * Cuts the stretches where the SOC followed the energy off both ends of an event: it ends at
+     * the first sample that holds all of it but a point (the SOC's rounding), and starts at the
+     * last one before that which still does.
+     */
+    private Window tighten(List<Point> s, double[] step, int from, int to, double sign) {
+        double[] sum = new double[to - from + 1];
+        for (int k = from + 1; k <= to; k++) {
+            sum[k - from] = sum[k - from - 1] + sign * residual(s, step, k);
+        }
+        double enough = sum[to - from] - 1;
+        int end = to;
+        for (int k = from + 1; k <= to; k++) {
+            if (sum[k - from] >= enough) {
+                end = k;
                 break;
             }
-            tight = shorter;
         }
-        return tight;
+        int start = from;
+        for (int k = end - 1; k >= from; k--) {
+            if (sum[end - from] - sum[k - from] >= enough) {
+                start = k;
+                break;
+            }
+        }
+        return window(s, step, start, end);
     }
 
     private Anomaly jump(LocalDate day, List<Point> s, Window w) {
         double unexplained = Math.abs(w.unexplained());
         Severity severity = unexplained >= 2.0 * properties.socJump().points() ? Severity.WARNING : Severity.INFO;
         String title = w.unexplained() > 0 ? "Nabití baterie poskočilo nahoru" : "Nabití baterie spadlo";
-        String detail = "%s: nabití %d → %d %%, %s, což odpovídá %d %%.".formatted(
-                span(s.get(w.from()).ts(), s.get(w.to()).ts()), w.socFrom(), w.socTo(), flow(w.kwh()),
-                Math.round(w.socFrom() + w.expected()));
+        String detail = "Nabití %d → %d %%, %s, což odpovídá %d %%.".formatted(
+                w.socFrom(), w.socTo(), flow(w.kwh()), Math.round(w.socFrom() + w.expected()));
         return new Anomaly(day, Kind.SOC_JUMP, severity, s.get(w.from()).ts(), s.get(w.to()).ts(), title, detail);
     }
 
@@ -308,7 +365,8 @@ public class AnomalyDetector {
         boolean jumped = jumps.stream().anyMatch(j -> j.start().isBefore(end) && j.end().isAfter(start));
         double off = w.actual() - energy;
         double tolerance = properties.capacity().tolerance() * Math.abs(energy);
-        if (jumped || Math.abs(energy) < minPoints || Math.abs(off) < tolerance) {
+        // a few points over hours are the SOC's rounding and a battery power read coarsely when low
+        if (jumped || Math.abs(energy) < minPoints || Math.abs(off) < Math.max(tolerance, properties.capacity().minDifference())) {
             return;
         }
 
@@ -319,8 +377,8 @@ public class AnomalyDetector {
         String moved = w.actual() == 0 ? "se nezměnilo"
                 : (w.actual() > 0 ? "stouplo " : "kleslo ") + (faster || Math.signum(w.actual()) != direction ? "o " : "jen o ")
                 + Math.abs(w.actual()) + " %";
-        String detail = "%s: %s, což odpovídá %d %% kapacity, nabití ale %s (%d → %d %%).".formatted(
-                span(start, end), flow(w.kwh()), Math.round(Math.abs(energy)), moved, w.socFrom(), w.socTo());
+        String detail = "%s, což odpovídá %d %% kapacity, nabití ale %s (%d → %d %%).".formatted(
+                capitalized(flow(w.kwh())), Math.round(Math.abs(energy)), moved, w.socFrom(), w.socTo());
         Severity severity = Math.abs(off) >= 2 * tolerance ? Severity.WARNING : Severity.INFO;
         found.add(new Anomaly(day, Kind.CAPACITY, severity, start, end, title, detail));
     }
@@ -389,8 +447,8 @@ public class AnomalyDetector {
                 ? " Baterie měla jen %s °C, chladná baterie bere a dává méně proudu.".formatted(degrees(e.temperatureMin))
                 : "";
         String title = charging ? "Baterie nenabíjela, přebytek šel do sítě" : "Baterie nevybíjela, dům bral ze sítě";
-        String detail = "%s (%d min): v režimu %s %s průměrně %s kW, baterie při %s %s.%s".formatted(
-                span(e.start, e.last), e.length().toMinutes(), WorkMode.SELF_USE.label(),
+        String detail = "%d min v režimu %s %s průměrně %s kW, baterie při %s %s.%s".formatted(
+                e.length().toMinutes(), WorkMode.SELF_USE.label(),
                 charging ? "šlo do sítě" : "šlo ze sítě", fmt1(Math.abs(e.gridSum / e.count) / 1000), soc,
                 charging ? "nenabíjela" : "nevybíjela", cold);
         Kind kind = charging ? Kind.CHARGE_IDLE : Kind.DISCHARGE_IDLE;
@@ -429,7 +487,7 @@ public class AnomalyDetector {
             return Optional.empty();
         }
         AnomalyProperties.Temperature limits = properties.temperature();
-        String detail = "%s: %s %s °C, mez je %s °C.".formatted(span(e.start, e.last), hot ? "až" : "jen",
+        String detail = "%s %s °C, mez je %s °C.".formatted(hot ? "Až" : "Jen",
                 degrees(hot ? e.temperatureMax : e.temperatureMin), degrees(hot ? limits.max() : limits.min()));
         return Optional.of(new Anomaly(day, Kind.TEMPERATURE, Severity.WARNING, e.start, e.last,
                 hot ? "Baterie byla přehřátá" : "Baterie byla podchlazená", detail));
@@ -474,8 +532,8 @@ public class AnomalyDetector {
 
     // ------------------------------------------------------------------ text
 
-    private String span(Instant from, Instant to) {
-        return hours.format(from) + "–" + hours.format(to);
+    private static String capitalized(String text) {
+        return text.isEmpty() ? text : Character.toUpperCase(text.charAt(0)) + text.substring(1);
     }
 
     private static String degrees(double value) {

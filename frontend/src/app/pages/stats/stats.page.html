@@ -59,10 +59,11 @@
     @if (anomalies().length) {
       <ul class="anomalies">
         @for (a of anomalyList(); track a.kind + a.start) {
-          <li [class.warning]="a.severity === 'WARNING'">
-            <button type="button" (click)="showAnomaly(a)" title="Ukázat v průběhu dne">
+          <li [class.warning]="a.severity === 'WARNING'" [class.picked]="anomalyKey(a) === picked()">
+            <button type="button" (click)="showAnomaly(a)" title="Zvýraznit v průběhu dne"
+                    [attr.aria-pressed]="anomalyKey(a) === picked()">
               <span class="a-mark" aria-hidden="true">!</span>
-              <span class="a-when">{{ fmt.shortDay(a.day) }} {{ fmt.time(a.start) }}</span>
+              <span class="a-when"><span>{{ fmt.shortDay(a.day) }}</span><span>{{ span(a) }}</span></span>
               <span class="a-text">
                 <span class="a-title">{{ a.title }}<span class="visually-hidden">{{ a.severity === 'WARNING' ? ' (výrazné)' : ' (mírné)' }}</span></span>
                 <span class="a-detail">{{ a.detail }}</span>
@@ -119,9 +120,18 @@
   } @else {
     <app-line-chart [times]="curveTimes()" [titles]="curveTitles()" [series]="curveSeries()" [from]="curveRange().from" [to]="curveRange().to"
                     [hidden]="curveHidden()" [format]="formatCurve" [tickFormat]="tickPower" label="Výkon a nabití baterie během dne"
-                    empty="Pro tento den nejsou uložené vzorky – zapisují se každou minutu." />
+                    [bands]="curveBands()" empty="Pro tento den nejsou uložené vzorky – zapisují se každou minutu." />
   }
   <app-legend [items]="curveLegend" [(hidden)]="curveHidden" />
+  @if (highlighted(); as h) {
+    <p class="highlight" [class.warning]="h.severity === 'WARNING'">
+      <i aria-hidden="true"></i>
+      <span><strong>{{ span(h) }} {{ h.title }}.</strong> {{ h.detail }}</span>
+      <button type="button" class="btn small" (click)="picked.set(null)">Zrušit zvýraznění</button>
+    </p>
+  } @else if (curveBands().length) {
+    <p class="highlight muted"><i aria-hidden="true"></i><span>Podbarvené úseky jsou neobvyklé chování baterie – podrobnosti v seznamu nahoře.</span></p>
+  }
 </section>
 
 <div class="charts">
