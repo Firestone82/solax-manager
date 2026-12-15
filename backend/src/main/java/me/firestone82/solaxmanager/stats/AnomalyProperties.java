@@ -29,11 +29,12 @@ public record AnomalyProperties(
     }
 
     /**
-     * @param tolerance a charge or discharge whose SOC change is off by more than this share of what
-     *                  its energy should give; twice as much is a warning
-     * @param minPoints shorter charges and discharges (worth fewer SOC points) are not judged
+     * @param tolerance     a charge or discharge whose SOC change is off by more than this share of what
+     *                      its energy should give; twice as much is a warning
+     * @param minPoints     shorter charges and discharges (worth fewer SOC points) are not judged
+     * @param minDifference ... and none is reported off by fewer SOC points than this
      */
-    public record Capacity(double tolerance, int minPoints) {
+    public record Capacity(double tolerance, int minPoints, int minDifference) {
     }
 
     /**

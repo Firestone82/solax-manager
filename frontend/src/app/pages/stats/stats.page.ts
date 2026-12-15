@@ -4,7 +4,8 @@ import { DayPicker } from '../../components/day-picker/day-picker';
 import { ChartExpand } from '../../components/chart-expand/chart-expand';
 import { ChartFrame } from '../../core/chart-frame';
 import { Legend } from '../../components/legend/legend';
-import { LineChart, LineSeries } from '../../components/line-chart/line-chart';
+import { ChartBand, LineChart, LineSeries } from '../../components/line-chart/line-chart';
+import { anomalyKey } from '../../core/anomalies';
 import { ApiService } from '../../core/api.service';
 import { DashboardStore, remember, stored } from '../../core/dashboard.store';
 import { addDays, dayLabel, getZone, kwh, money, num1, num2, percent, power, shortDay, time, today } from '../../core/format';
@@ -48,6 +49,9 @@ export class StatsPage implements OnInit, OnDestroy {
   protected readonly checksEnabled = signal(false);
   /** The whole list of anomalies, not just the latest. */
   protected readonly allAnomalies = signal(false);
+  /** The anomaly picked in the list ({@link anomalyKey}) - highlighted in the course of its day. */
+  protected readonly picked = signal<string | null>(null);
+  protected readonly anomalyKey = anomalyKey;
   protected readonly error = signal<string | null>(null);
   protected readonly loaded = signal(false);
 
@@ -194,11 +198,36 @@ export class StatsPage implements OnInit, OnDestroy {
     return byDay;
   });
 
-  /** Shows the day of an anomaly in the course of a day. */
+  /** "03:18–03:38", or one time for something that took a moment. */
+  protected span(a: Anomaly): string {
+    const from = time(a.start);
+    const to = time(a.end);
+    return from === to ? from : `${from}–${to}`;
+  }
+
+  /** Shows the day of an anomaly in the course of a day, its time highlighted. */
   protected async showAnomaly(a: Anomaly): Promise<void> {
+    this.picked.set(anomalyKey(a));
     document.getElementById('stats-curve')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     if (this.curveDay() !== a.day) await this.setCurveDay(a.day);
   }
+
+  /** The anomalies of the day the course shows. */
+  private readonly curveAnomalies = computed(() => this.anomalies().filter((a) => a.day === this.curveDay()));
+
+  /** The picked anomaly, while its day is shown. */
+  protected readonly highlighted = computed(() => this.curveAnomalies().find((a) => anomalyKey(a) === this.picked()) ?? null);
+
+  protected readonly curveBands = computed<ChartBand[]>(() =>
+    this.curveAnomalies().map((a) => ({
+      key: anomalyKey(a),
+      from: Date.parse(a.start),
+      to: Date.parse(a.end),
+      tone: a.severity === 'WARNING' ? 'warning' : 'notice',
+      active: anomalyKey(a) === this.picked(),
+      label: `${this.span(a)} ${a.title}`,
+    })),
+  );
 
   protected readonly capacitySeries = computed<BarSeries[]>(() => {
     const byDay = new Map(this.batteryDays().map((b) => [b.day, b]));

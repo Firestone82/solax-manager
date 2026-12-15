@@ -221,8 +221,11 @@ stats:
       # A charge or discharge whose SOC change is off by more than this share of what its
       # energy should give (twice as much is a warning) ...
       tolerance: 0.3
-      # ... judged when its energy is worth at least this many SOC points.
+      # ... judged when its energy is worth at least this many SOC points ...
       min-points: 10
+      # ... and reported only when off by at least this many: over hours of a low power the
+      # SOC's rounding and a coarsely read battery power add up to a few points.
+      min-difference: 5
     idle:
       # In self-use with no remote control running, the battery under this power (W) ...
       battery-power: 100

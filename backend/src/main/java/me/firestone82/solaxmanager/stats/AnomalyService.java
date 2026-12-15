@@ -72,7 +72,7 @@ public class AnomalyService {
         this.sessions = sessions;
         this.jdbc = jdbc;
         this.clock = clock;
-        this.detector = new AnomalyDetector(properties, clock.getZone());
+        this.detector = new AnomalyDetector(properties);
     }
 
     public boolean isEnabled() {

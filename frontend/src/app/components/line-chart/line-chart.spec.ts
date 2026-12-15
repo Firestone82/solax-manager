@@ -43,6 +43,25 @@ describe('LineChart', () => {
     expect(tip.textContent).toContain('60 %');
   });
 
+  it('shades stretches of time, a minute one still visible, the picked one stronger', async () => {
+    const fixture = setup();
+    fixture.componentRef.setInput('bands', [
+      { key: 'idle', from: FROM + 11 * HOUR, to: FROM + 13 * HOUR, tone: 'notice', label: 'baterie stála' },
+      { key: 'jump', from: FROM + 3 * HOUR, to: FROM + 3 * HOUR + 60_000, tone: 'warning', active: true },
+      { key: 'tomorrow', from: FROM + 30 * HOUR, to: FROM + 31 * HOUR, tone: 'notice' },
+    ]);
+    await fixture.whenStable();
+    const bands = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('rect.band'));
+
+    expect(bands.length).toBe(2);
+    const [idle, jump] = bands;
+    expect(idle.querySelector('title')?.textContent).toBe('baterie stála');
+    expect(Number(idle.getAttribute('width'))).toBeGreaterThan(20);
+    expect(jump.classList).toContain('active');
+    expect(jump.classList).toContain('warning');
+    expect(Number(jump.getAttribute('width'))).toBe(6);
+  });
+
   it('leaves out series switched off, and the right axis with them', async () => {
     const fixture = setup(['soc', 'export']);
     await fixture.whenStable();
