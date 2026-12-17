@@ -531,7 +531,8 @@ public class DashboardController {
      * @param checksEnabled   whether the days are checked at all
      */
     public record StatsDto(LocalDate from, LocalDate to, List<DailyStats> days, String currency, List<Anomaly> anomalies,
-                           List<AnomalyService.BatteryDay> battery, double batteryCapacity, boolean checksEnabled) {
+                           List<AnomalyService.BatteryDay> battery, double batteryCapacity, boolean checksEnabled,
+                           List<ActionLog.Failure> failures) {
     }
 
     @GetMapping("/stats/daily")
@@ -539,7 +540,16 @@ public class DashboardController {
         LocalDate end = to == null ? LocalDate.now(clock) : to;
         LocalDate start = from == null ? end.minusDays(29) : from;
         return new StatsDto(start, end, stats.between(start, end), dashboard.currency(), anomalies.between(start, end),
-                anomalies.capacities(start, end), anomalies.batteryCapacity(), anomalies.isEnabled());
+                anomalies.capacities(start, end), anomalies.batteryCapacity(), anomalies.isEnabled(), actions.failures(start, end));
+    }
+
+    public record StatsDayDto(List<StatsService.Sample> samples, List<Anomaly> anomalies) {
+    }
+
+    @GetMapping("/stats/day")
+    public StatsDayDto statsDay(@RequestParam(required = false) LocalDate day) {
+        LocalDate d = day == null ? LocalDate.now(clock) : day;
+        return new StatsDayDto(samples(d), anomalies.between(d, d));
     }
 
     @GetMapping("/stats/samples")

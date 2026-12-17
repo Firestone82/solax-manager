@@ -307,6 +307,22 @@ export interface StatsRange {
   /** Nominal battery capacity, kWh. */
   batteryCapacity: number;
   checksEnabled: boolean;
+  failures: ActionFailure[];
+}
+
+/** Repeated failures of the same action on one day, with the most recent details. */
+export interface ActionFailure {
+  id: number;
+  latest: string;
+  module: string;
+  title: string;
+  detail: string | null;
+  count: number;
+}
+
+export interface StatsDay {
+  samples: Sample[];
+  anomalies: Anomaly[];
 }
 
 export type AnomalyKind = 'SOC_JUMP' | 'CAPACITY' | 'CHARGE_IDLE' | 'DISCHARGE_IDLE' | 'TEMPERATURE';
