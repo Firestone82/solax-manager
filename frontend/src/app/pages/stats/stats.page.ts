@@ -8,9 +8,9 @@ import { ChartBand, LineChart, LineSeries } from '../../components/line-chart/li
 import { anomalyKey } from '../../core/anomalies';
 import { ApiService } from '../../core/api.service';
 import { DashboardStore, remember, stored } from '../../core/dashboard.store';
-import { addDays, dayLabel, getZone, kwh, money, num1, num2, percent, power, shortDay, time, today } from '../../core/format';
+import { addDays, dayLabel, getZone, kwh, money, num1, origin, percent, power, shortDay, stamp, time, today } from '../../core/format';
 import { hiddenSeries, LegendItem } from '../../core/legend';
-import { Anomaly, BatteryDay, DailyStats, Sample } from '../../core/models';
+import { ActionFailure, Anomaly, BatteryDay, DailyStats, StatsDay } from '../../core/models';
 import { zonedToIso } from '../../core/zoned';
 import { curvePoints } from './curve';
 import { summarize } from './stats-summary';
@@ -29,6 +29,10 @@ const MONEY: { key: keyof DailyStats; label: string; color: string }[] = [
   { key: 'importCost', label: 'nákup ze sítě', color: 'var(--danger)' },
 ];
 
+type AlertRow =
+  | { key: string; at: number; anomaly: Anomaly; failure?: never }
+  | { key: string; at: number; failure: ActionFailure; anomaly?: never };
+
 /** Daily energies, money and battery over a period, and the course of any day. */
 @Component({
   selector: 'app-stats-page',
@@ -43,31 +47,35 @@ export class StatsPage implements OnInit, OnDestroy {
   protected readonly ranges = [7, 30, 90, 365];
   protected readonly range = signal(30);
   protected readonly days = signal<DailyStats[]>([]);
-  protected readonly anomalies = signal<Anomaly[]>([]);
+  private readonly anomalies = signal<Anomaly[]>([]);
+  private readonly failures = signal<ActionFailure[]>([]);
   protected readonly batteryDays = signal<BatteryDay[]>([]);
   protected readonly batteryCapacity = signal(0);
   protected readonly checksEnabled = signal(false);
-  /** The whole list of anomalies, not just the latest. */
-  protected readonly allAnomalies = signal(false);
-  /** The anomaly picked in the list ({@link anomalyKey}) - highlighted in the course of its day. */
+  protected readonly alertPreview = 3;
+  protected readonly alertLimit = signal(this.alertPreview);
+  /** The anomaly picked in the list, highlighted in the course of its day. */
   protected readonly picked = signal<string | null>(null);
   protected readonly anomalyKey = anomalyKey;
   protected readonly error = signal<string | null>(null);
   protected readonly loaded = signal(false);
+  private rangeRequest = 0;
+  private curveRequest = 0;
 
   protected readonly curveDay = signal(today());
   /** Averaging of the day's course, minutes (1 = every sample). */
   protected readonly curveSteps = [1, 5, 15];
   protected readonly curveStep = signal(Number(stored('stats.curveStep', '15')) || 15);
-  protected readonly samples = signal<Sample[]>([]);
+  private readonly curveData = signal<StatsDay | null>(null);
   protected readonly samplesLoading = signal(true);
+  protected readonly curveError = signal<string | null>(null);
 
   protected readonly energyHidden = hiddenSeries('stats.energy');
   protected readonly moneyHidden = hiddenSeries('stats.money');
   protected readonly batteryHidden = hiddenSeries('stats.battery');
   protected readonly curveHidden = hiddenSeries('stats.curve');
 
-  protected readonly fmt = { kwh, money, num1, num2, percent, power, shortDay, time };
+  protected readonly fmt = { kwh, money, num1, origin, percent, shortDay, stamp };
   protected readonly today = today;
 
   /** While the page is open, what the tab counts as new has been seen. */
@@ -93,46 +101,62 @@ export class StatsPage implements OnInit, OnDestroy {
 
   private async refresh(): Promise<void> {
     const now = today();
-    if (now !== this.lastToday && this.curveDay() === this.lastToday) this.curveDay.set(now);
+    const newDay = now !== this.lastToday && this.curveDay() === this.lastToday;
     this.lastToday = now;
-    await Promise.all([this.load(), this.curveDay() === now ? this.loadCurve(true) : Promise.resolve()]);
+    await Promise.all([this.load(), newDay ? this.setCurveDay(now) : this.loadCurve(true)]);
   }
 
   protected async setRange(days: number): Promise<void> {
     this.range.set(days);
+    this.alertLimit.set(this.alertPreview);
+    this.error.set(null);
+    this.loaded.set(false);
     await this.load();
   }
 
   protected async setCurveDay(day: string): Promise<void> {
-    this.curveDay.set(day > today() ? today() : day);
+    const selected = day > today() ? today() : day;
+    if (selected === this.curveDay() && !this.curveError()) return;
+    this.curveDay.set(selected);
+    this.picked.set(null);
+    this.curveData.set(null);
+    this.curveError.set(null);
     await this.loadCurve();
   }
 
   private async load(): Promise<void> {
+    const request = ++this.rangeRequest;
     try {
-      const stats = await this.api.dailyStats(today(-(this.range() - 1)), today());
+      const end = today();
+      const stats = await this.api.dailyStats(addDays(end, 1 - this.range()), end);
+      if (request !== this.rangeRequest) return;
       this.days.set(stats.days);
       this.anomalies.set(stats.anomalies);
+      this.failures.set(stats.failures);
       this.batteryDays.set(stats.battery);
       this.batteryCapacity.set(stats.batteryCapacity);
       this.checksEnabled.set(stats.checksEnabled);
       this.error.set(null);
     } catch (e) {
-      this.error.set((e as Error).message);
+      if (request === this.rangeRequest) this.error.set((e as Error).message);
     } finally {
-      this.loaded.set(true);
+      if (request === this.rangeRequest) this.loaded.set(true);
     }
   }
 
   /** `quiet` keeps the chart on screen while it reloads, instead of the skeleton. */
   private async loadCurve(quiet = false): Promise<void> {
+    const request = ++this.curveRequest;
     if (!quiet) this.samplesLoading.set(true);
     try {
-      this.samples.set(await this.api.samples(this.curveDay()));
+      const data = await this.api.statsDay(this.curveDay());
+      if (request !== this.curveRequest) return;
+      this.curveData.set(data);
+      this.curveError.set(null);
     } catch (e) {
-      this.error.set((e as Error).message);
+      if (request === this.curveRequest) this.curveError.set((e as Error).message);
     } finally {
-      this.samplesLoading.set(false);
+      if (request === this.curveRequest) this.samplesLoading.set(false);
     }
   }
 
@@ -142,8 +166,9 @@ export class StatsPage implements OnInit, OnDestroy {
   private readonly series = computed(() => {
     const byDay = new Map(this.days().map((s) => [s.day, s]));
     const list: DailyStats[] = [];
+    const end = today();
     for (let i = this.range() - 1; i >= 0; i--) {
-      const day = today(-i);
+      const day = addDays(end, -i);
       list.push(byDay.get(day) ?? emptyDay(day));
     }
     return list;
@@ -172,31 +197,15 @@ export class StatsPage implements OnInit, OnDestroy {
     { key: 'minSoc', label: 'nejnižší nabití', color: 'var(--warning)' },
   ];
 
-  // ---------------------------------------------------------------- odd behaviour of the battery
-
-  /** How many are shown before "show all". */
-  protected readonly anomalyPreview = 6;
-
-  /** The newest first. */
-  protected readonly anomalyList = computed(() => {
-    const list = this.anomalies().slice().reverse();
-    return this.allAnomalies() ? list : list.slice(0, this.anomalyPreview);
+  protected readonly alerts = computed(() => {
+    const rows: AlertRow[] = [
+      ...this.anomalies().map((anomaly) => ({ anomaly, key: anomalyKey(anomaly), at: Date.parse(anomaly.start) })),
+      ...this.failures().map((failure) => ({ failure, key: `failure:${failure.id}`, at: Date.parse(failure.latest) })),
+    ];
+    return rows.sort((a, b) => b.at - a.at);
   });
 
-  protected readonly anomalyCounts = computed(() => {
-    const warnings = this.anomalies().filter((a) => a.severity === 'WARNING').length;
-    return { warnings, notices: this.anomalies().length - warnings };
-  });
-
-  /** Anomalies of each day, for the table. */
-  protected readonly anomaliesByDay = computed(() => {
-    const byDay = new Map<string, { count: number; warning: boolean }>();
-    for (const a of this.anomalies()) {
-      const day = byDay.get(a.day) ?? { count: 0, warning: false };
-      byDay.set(a.day, { count: day.count + 1, warning: day.warning || a.severity === 'WARNING' });
-    }
-    return byDay;
-  });
+  protected readonly visibleAlerts = computed(() => this.alerts().slice(0, this.alertLimit()));
 
   /** "03:18–03:38", or one time for something that took a moment. */
   protected span(a: Anomaly): string {
@@ -207,16 +216,13 @@ export class StatsPage implements OnInit, OnDestroy {
 
   /** Shows the day of an anomaly in the course of a day, its time highlighted. */
   protected async showAnomaly(a: Anomaly): Promise<void> {
+    const loading = this.setCurveDay(a.day);
     this.picked.set(anomalyKey(a));
     document.getElementById('stats-curve')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    if (this.curveDay() !== a.day) await this.setCurveDay(a.day);
+    await loading;
   }
 
-  /** The anomalies of the day the course shows. */
-  private readonly curveAnomalies = computed(() => this.anomalies().filter((a) => a.day === this.curveDay()));
-
-  /** The picked anomaly, while its day is shown. */
-  protected readonly highlighted = computed(() => this.curveAnomalies().find((a) => anomalyKey(a) === this.picked()) ?? null);
+  protected readonly curveAnomalies = computed(() => this.curveData()?.anomalies ?? []);
 
   protected readonly curveBands = computed<ChartBand[]>(() =>
     this.curveAnomalies().map((a) => ({
@@ -261,7 +267,7 @@ export class StatsPage implements OnInit, OnDestroy {
     remember('stats.curveStep', String(minutes));
   }
 
-  private readonly points = computed(() => curvePoints(this.samples(), this.curveStep()));
+  private readonly points = computed(() => curvePoints(this.curveData()?.samples ?? [], this.curveStep()));
   protected readonly curveTimes = computed(() => this.points().map((p) => p.ts));
   protected readonly curveTitles = computed(() => this.points().map((p) => p.title));
 

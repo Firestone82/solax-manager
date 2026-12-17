@@ -80,6 +80,43 @@ class AnomalyIT extends IntegrationTestBase {
                 .andExpect(jsonPath("$.battery[0].day").value(day.toString()))
                 // 1.5 kWh moved the SOC 21 points, the jump included
                 .andExpect(jsonPath("$.battery[0].chargeCapacity").isNumber());
+
+        mvc.perform(get("/api/stats/day").param("day", day.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.samples.length()").value(31))
+                .andExpect(jsonPath("$.anomalies[0].day").value(day.toString()));
+        mvc.perform(get("/api/stats/day").param("day", day.plusDays(1).toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.anomalies").isEmpty());
+    }
+
+    @Test
+    void dailyAlertsGroupOnlyFailuresWithinTheSelectedLocalDays() throws Exception {
+        LocalDate day = LocalDate.now(clock).minusDays(10);
+        Instant start = day.atStartOfDay(clock.getZone()).toInstant();
+        Instant nextDay = day.plusDays(1).atStartOfDay(clock.getZone()).toInstant();
+        action(start.minusMillis(1), "modbus", "Modbus neodpovídá", "Před obdobím", false);
+        action(start, "modbus", "Modbus neodpovídá", "První chyba", false);
+        action(start.plusSeconds(5), "modbus", "Modbus neodpovídá", "Poslední chyba", false);
+        action(start.plusSeconds(10), "charging", "Zahájení nákupu selhalo", "Střídač neodpovídá", false);
+        action(start.plusSeconds(15), "charging", "Nákup dokončen", null, true);
+        action(nextDay, "modbus", "Modbus neodpovídá", "Další den", false);
+
+        mvc.perform(get("/api/stats/daily").param("from", day.toString()).param("to", day.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.failures.length()").value(2))
+                .andExpect(jsonPath("$.failures[0].module").value("charging"))
+                .andExpect(jsonPath("$.failures[1].module").value("modbus"))
+                .andExpect(jsonPath("$.failures[1].detail").value("Poslední chyba"))
+                .andExpect(jsonPath("$.failures[1].count").value(2));
+    }
+
+    private void action(Instant at, String module, String title, String detail, boolean success) {
+        jdbc.sql("""
+                        INSERT INTO action_log (ts, module, type, title, detail, success, changed)
+                        VALUES (?, ?, 'ERROR', ?, ?, ?, 1)""")
+                .params(at.toEpochMilli(), module, title, detail, success ? 1 : 0)
+                .update();
     }
 
     @Test

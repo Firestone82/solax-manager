@@ -2,12 +2,16 @@ package me.firestone82.solaxmanager.activity;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Records what the automation did and why - into the database for the dashboard, and into
@@ -86,6 +90,38 @@ public class ActionLog {
                         rs.getInt("changed") == 1,
                         source(rs.getString("source_name"), rs.getString("source_device"), rs.getString("source_address"))))
                 .list();
+    }
+
+    public record Failure(long id, Instant latest, String module, String title, String detail, int count) {
+    }
+
+    private record FailureKey(LocalDate day, String module, String type, String title) {
+    }
+
+    /** Repeated failures of the same action on the same local day share a row, newest first. */
+    public List<Failure> failures(LocalDate from, LocalDate to) {
+        var zone = clock.getZone();
+        Map<FailureKey, Failure> failures = new LinkedHashMap<>();
+        jdbc.sql("""
+                        SELECT id, ts, module, type, title, detail FROM action_log
+                        WHERE success = 0 AND ts >= ? AND ts < ?
+                        ORDER BY ts DESC, id DESC""")
+                .params(from.atStartOfDay(zone).toInstant().toEpochMilli(),
+                        to.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
+                .query((RowCallbackHandler) rs -> {
+                    Instant at = Instant.ofEpochMilli(rs.getLong("ts"));
+                    String module = rs.getString("module");
+                    String title = rs.getString("title");
+                    var key = new FailureKey(at.atZone(zone).toLocalDate(), module, rs.getString("type"), title);
+                    Failure existing = failures.get(key);
+                    if (existing == null) {
+                        failures.put(key, new Failure(rs.getLong("id"), at, module, title, rs.getString("detail"), 1));
+                    } else {
+                        failures.put(key, new Failure(existing.id(), existing.latest(), module, title,
+                                existing.detail(), existing.count() + 1));
+                    }
+                });
+        return List.copyOf(failures.values());
     }
 
     private static ClientSource source(String name, String device, String address) {

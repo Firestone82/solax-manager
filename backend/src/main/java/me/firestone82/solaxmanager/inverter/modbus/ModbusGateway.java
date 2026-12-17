@@ -1,6 +1,8 @@
 package me.firestone82.solaxmanager.inverter.modbus;
 
 import jakarta.annotation.PreDestroy;
+import me.firestone82.solaxmanager.activity.ActionLog;
+import me.firestone82.solaxmanager.activity.ActionType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -14,6 +16,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -38,6 +41,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class ModbusGateway {
 
     private static final Logger log = LoggerFactory.getLogger(ModbusGateway.class);
+    private static final String MODULE = "modbus";
 
     static final int READ_ATTEMPTS = 3;
     /** A write is repeated once only: a lost acknowledgement may mean it already happened. */
@@ -47,6 +51,7 @@ public class ModbusGateway {
     private final ModbusProperties properties;
     private final WriteBudget budget;
     private final SafetyShutdown safety;
+    private final ActionLog actions;
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "modbus");
@@ -55,13 +60,16 @@ public class ModbusGateway {
     });
 
     private final AtomicInteger consecutiveFailures = new AtomicInteger();
+    private final AtomicBoolean connectionFailureReported = new AtomicBoolean();
     private volatile long lastRequestAt = 0;
 
-    public ModbusGateway(ModbusTransport transport, ModbusProperties properties, WriteBudget budget, SafetyShutdown safety) {
+    public ModbusGateway(ModbusTransport transport, ModbusProperties properties, WriteBudget budget, SafetyShutdown safety,
+                         ActionLog actions) {
         this.transport = transport;
         this.properties = properties;
         this.budget = budget;
         this.safety = safety;
+        this.actions = actions;
     }
 
     @PreDestroy
@@ -135,14 +143,19 @@ public class ModbusGateway {
         try {
             T result = future.get(timeout, TimeUnit.MILLISECONDS);
             consecutiveFailures.set(0);
+            connectionFailureReported.set(false);
             return Optional.ofNullable(result);
         } catch (ExecutionException e) {
             Throwable cause = e.getCause();
             log.warn("Modbus | {} failed: {}", description, cause.getMessage());
+            if (cause instanceof ModbusException failure && failure.isConnectionProblem()) {
+                reportConnectionFailure(description + ": " + failure.getMessage());
+            }
             recordFailure();
         } catch (TimeoutException e) {
             future.cancel(true);
             log.warn("Modbus | {} timed out", description);
+            reportConnectionFailure(description + ": vypršel časový limit");
             recordFailure();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -150,6 +163,13 @@ public class ModbusGateway {
         }
 
         return Optional.empty();
+    }
+
+    /** Record one alert until a request succeeds again. */
+    private void reportConnectionFailure(String detail) {
+        if (connectionFailureReported.compareAndSet(false, true)) {
+            actions.failed(MODULE, ActionType.ERROR, "Modbus neodpovídá správně", detail);
+        }
     }
 
     /** Runs on the worker thread. */
