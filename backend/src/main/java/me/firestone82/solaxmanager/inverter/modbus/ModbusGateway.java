@@ -1,10 +1,15 @@
 package me.firestone82.solaxmanager.inverter.modbus;
 
 import jakarta.annotation.PreDestroy;
+import me.firestone82.solaxmanager.activity.ActionLog;
+import me.firestone82.solaxmanager.activity.ActionType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.Callable;
@@ -38,6 +43,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class ModbusGateway {
 
     private static final Logger log = LoggerFactory.getLogger(ModbusGateway.class);
+    private static final String MODULE = "modbus";
 
     static final int READ_ATTEMPTS = 3;
     /** A write is repeated once only: a lost acknowledgement may mean it already happened. */
@@ -47,6 +53,7 @@ public class ModbusGateway {
     private final ModbusProperties properties;
     private final WriteBudget budget;
     private final SafetyShutdown safety;
+    private final ActionLog actions;
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "modbus");
@@ -55,13 +62,20 @@ public class ModbusGateway {
     });
 
     private final AtomicInteger consecutiveFailures = new AtomicInteger();
+    private static final Duration READ_ALERT_INTERVAL = Duration.ofMinutes(15);
+    private final Clock clock;
+    private Instant nextReadAlert = Instant.MIN;
+    private int suppressedReadFailures;
     private volatile long lastRequestAt = 0;
 
-    public ModbusGateway(ModbusTransport transport, ModbusProperties properties, WriteBudget budget, SafetyShutdown safety) {
+    public ModbusGateway(ModbusTransport transport, ModbusProperties properties, WriteBudget budget, SafetyShutdown safety,
+                         ActionLog actions, Clock clock) {
         this.transport = transport;
         this.properties = properties;
         this.budget = budget;
         this.safety = safety;
+        this.actions = actions;
+        this.clock = clock;
     }
 
     @PreDestroy
@@ -71,11 +85,11 @@ public class ModbusGateway {
     }
 
     public Optional<int[]> readHolding(String name, int address, int count) {
-        return submit("read " + name, READ_ATTEMPTS, () -> transport.readHolding(properties.unitId(), address, count));
+        return submit("read " + name, true, () -> transport.readHolding(properties.unitId(), address, count));
     }
 
     public Optional<int[]> readInput(String name, int address, int count) {
-        return submit("read " + name, READ_ATTEMPTS, () -> transport.readInput(properties.unitId(), address, count));
+        return submit("read " + name, true, () -> transport.readInput(properties.unitId(), address, count));
     }
 
     /**
@@ -105,7 +119,7 @@ public class ModbusGateway {
         }
 
         log.info("Modbus | write {} (0x{}) = {} [budget {}/{}]", name, hex(address), value, budget.used(), budget.limit());
-        return submit("write " + name, WRITE_ATTEMPTS, () -> {
+        return submit("write " + name, false, () -> {
             transport.writeSingle(properties.unitId(), address, value);
             return Boolean.TRUE;
         }).orElse(false);
@@ -116,7 +130,7 @@ public class ModbusGateway {
      * Not counted: it is repeated on every start and wears nothing.
      */
     public boolean writeUncounted(String name, int address, int value) {
-        return submit("write " + name, WRITE_ATTEMPTS, () -> {
+        return submit("write " + name, false, () -> {
             transport.writeSingle(properties.unitId(), address, value);
             return Boolean.TRUE;
         }).orElse(false);
@@ -126,11 +140,15 @@ public class ModbusGateway {
         return consecutiveFailures.get();
     }
 
-    private <T> Optional<T> submit(String description, int attempts, Callable<T> request) {
-        Future<T> future = worker.submit(() -> execute(description, attempts, request));
+    private <T> Optional<T> submit(String description, boolean read, Callable<T> request) {
+        int attempts = read ? READ_ATTEMPTS : WRITE_ATTEMPTS;
+        Future<T> future = worker.submit(() -> execute(description, read, attempts, request));
 
         // every attempt may wait for a connection and an answer, with a pause before each
         long timeout = (properties.timeout().toMillis() * 2 + properties.requestDelay().toMillis()) * attempts + 1000;
+        if (read) {
+            timeout += properties.requestDelay().toMillis() * attempts * (attempts - 1) / 2;
+        }
 
         try {
             T result = future.get(timeout, TimeUnit.MILLISECONDS);
@@ -138,11 +156,15 @@ public class ModbusGateway {
             return Optional.ofNullable(result);
         } catch (ExecutionException e) {
             Throwable cause = e.getCause();
-            log.warn("Modbus | {} failed: {}", description, cause.getMessage());
+            if (cause instanceof ModbusException failure) {
+                reportFailure(description, failure.getMessage(), read, failure.isConnectionProblem());
+            } else {
+                log.warn("Modbus | {} failed", description, cause);
+            }
             recordFailure();
         } catch (TimeoutException e) {
             future.cancel(true);
-            log.warn("Modbus | {} timed out", description);
+            reportFailure(description, "vypršel časový limit", read, true);
             recordFailure();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -152,8 +174,30 @@ public class ModbusGateway {
         return Optional.empty();
     }
 
+    private synchronized void reportFailure(String description, String message, boolean read, boolean connectionProblem) {
+        String detail = description + ": " + message;
+        if (read) {
+            Instant now = clock.instant();
+            if (now.isBefore(nextReadAlert)) {
+                suppressedReadFailures++;
+                log.debug("Modbus | {}", detail);
+                return;
+            }
+            nextReadAlert = now.plus(READ_ALERT_INTERVAL);
+            if (suppressedReadFailures > 0) {
+                detail += " (další chyby čtení od posledního hlášení: " + suppressedReadFailures + ")";
+                suppressedReadFailures = 0;
+            }
+        }
+        if (connectionProblem || read) {
+            actions.failed(MODULE, ActionType.ERROR, "Modbus neodpovídá správně", detail);
+        } else {
+            log.warn("Modbus | {}", detail);
+        }
+    }
+
     /** Runs on the worker thread. */
-    private <T> T execute(String description, int attempts, Callable<T> request) throws Exception {
+    private <T> T execute(String description, boolean read, int attempts, Callable<T> request) throws Exception {
         long wait = lastRequestAt + properties.requestDelay().toMillis() - System.currentTimeMillis();
         if (wait > 0) {
             Thread.sleep(wait);
@@ -183,7 +227,8 @@ public class ModbusGateway {
 
                     log.debug("Modbus | {}: {} - reconnecting and trying again ({}/{})", description, e.getMessage(), attempt + 1, attempts);
                     transport.close();
-                    Thread.sleep(properties.requestDelay().toMillis());
+                    long delay = properties.requestDelay().toMillis();
+                    Thread.sleep(read ? delay * (attempt + 1) : delay);
                 }
             }
         } finally {
