@@ -80,6 +80,9 @@ class ModbusTcpTransportTest {
         switch (function) {
             case 0x03, 0x04 -> {
                 Map<Integer, Integer> registers = function == 0x03 ? holding : input;
+                if (address == 0x9998) {
+                    return new byte[]{(byte) 0x84, 0x01};
+                }
                 if (address == 0x9999) {
                     return new byte[]{(byte) (function | 0x80), 0x02};
                 }
@@ -139,6 +142,15 @@ class ModbusTcpTransportTest {
                 .hasMessageContaining("illegal data address")
                 .matches(e -> !((ModbusException) e).isConnectionProblem());
         transport.close();
+    }
+
+    @Test
+    void exceptionForAnotherFunctionRequiresAFreshConnection() {
+        ModbusTcpTransport transport = client();
+        assertThatThrownBy(() -> transport.readHolding(1, 0x9998, 1))
+                .isInstanceOf(ModbusException.class)
+                .matches(e -> ((ModbusException) e).isConnectionProblem());
+        assertThat(transport.isOpen()).isFalse();
     }
 
     @Test

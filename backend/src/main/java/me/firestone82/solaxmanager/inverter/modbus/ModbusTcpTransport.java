@@ -161,7 +161,11 @@ public class ModbusTcpTransport implements ModbusTransport {
                 }
 
                 if ((response[0] & 0x80) != 0) {
-                    int code = response.length > 1 ? response[1] & 0xFF : -1;
+                    if (response.length != 2 || (response[0] & 0x7F) != pdu[0]) {
+                        close();
+                        throw new ModbusException("Mismatched Modbus exception response", true);
+                    }
+                    int code = response[1] & 0xFF;
                     throw new ModbusException("Inverter answered with Modbus exception " + code
                             + " (" + describeException(code) + ")", false);
                 }
