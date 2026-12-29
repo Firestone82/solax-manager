@@ -91,3 +91,8 @@ backend/   Spring Boot: inverter/, automation/, report/, prices/, weather/, stat
 frontend/  Angular dashboard, packaged into the jar
 deploy/    systemd unit, deployment scripts
 ```
+
+## License
+
+[MIT](LICENSE). Not made by, affiliated with or endorsed by SolaX Power. It controls a real inverter; use it at your own
+risk.
