@@ -57,6 +57,12 @@ Statistics, Reports (by year, month and day, searchable, Excel download, rerun, 
 Automation. Light and dark theme, installable on a phone (needs HTTPS). There is no login -
 set `dashboard.allow-control: false` if it is reachable from outside the home network.
 
+Statistics also watches the battery (`stats.checks`): its SOC is compared with the energy that
+went in or out of it, so cells out of balance show up as the SOC jumping near full or empty and as
+charges that move it more or less than they should. A battery standing idle in self-use while the
+surplus is exported or the house imports, and its temperature, are checked too. The capacity the
+day's charging implied is charted against the nominal one; new findings are counted on the tab.
+
 ## Running
 
 Requires Java 21 and Node 22 (for the dashboard build).

@@ -16,9 +16,26 @@ export interface LineSeries {
   dashed?: boolean;
 }
 
+/** A stretch of time shaded over the chart - something that happened then. */
+export interface ChartBand {
+  key: string;
+  /** Epoch millis. */
+  from: number;
+  to: number;
+  tone: 'warning' | 'notice';
+  /** The one picked: shaded stronger, with its edges drawn. */
+  active?: boolean;
+  /** Shown on hover. */
+  label?: string;
+}
+
+/** Narrower bands are widened to this (px), so a minute is still seen on a whole day. */
+const MIN_BAND = 6;
+
 /**
  * Lines over the time of one day, with a crosshair and the values of the moment under the
- * pointer. A series may use a second axis on the right (0-100 %).
+ * pointer. A series may use a second axis on the right (0-100 %); stretches of time may be
+ * shaded under the lines.
  */
 @Component({
   selector: 'app-line-chart',
@@ -35,6 +52,14 @@ export interface LineSeries {
           @for (t of g.rightTicks; track t.y) {
             <text [attr.x]="g.width - g.right + 6" [attr.y]="t.y + 3" text-anchor="start">{{ t.label }}</text>
           }
+        }
+        @for (b of g.bands; track b.key) {
+          <rect class="band" [class.warning]="b.tone === 'warning'" [class.active]="b.active"
+                [attr.x]="b.x" [attr.y]="g.top" [attr.width]="b.width" [attr.height]="g.plotHeight">
+            @if (b.label) {
+              <title>{{ b.label }}</title>
+            }
+          </rect>
         }
         @for (s of g.lines; track s.key) {
           @if (s.area) {
@@ -75,6 +100,9 @@ export interface LineSeries {
     .cross { stroke: var(--ink-soft); stroke-dasharray: 2 2; }
     .dot { stroke: var(--surface); stroke-width: 1.5; }
     .key { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 2px; margin-right: 0.35rem; }
+    .band { fill: var(--sun-ink); fill-opacity: 0.1; stroke: var(--sun-ink); stroke-opacity: 0; }
+    .band.warning { fill: var(--danger); stroke: var(--danger); }
+    .band.active { fill-opacity: 0.24; stroke-opacity: 0.9; stroke-width: 1.5; }
   `,
 })
 export class LineChart {
@@ -91,6 +119,7 @@ export class LineChart {
   readonly label = input('Graf');
   readonly empty = input('Pro tento den nejsou data.');
   readonly chartHeight = input(260);
+  readonly bands = input<ChartBand[]>([]);
 
   protected readonly width = hostWidth();
   private readonly frame = inject(CHART_FRAME, { optional: true });
@@ -159,12 +188,28 @@ export class LineChart {
       labels.push({ x: lx, text: clock(t), anchor: h === 0 ? 'start' : h === hoursSpan ? 'end' : 'middle' });
     }
 
+    const plotRight = left + plotWidth;
+    const bands = this.bands()
+      .filter((b) => b.to >= this.from() && b.from <= this.to())
+      .map((b) => {
+        let x1 = x(Math.max(b.from, this.from()));
+        let x2 = x(Math.min(b.to, this.to()));
+        if (x2 - x1 < MIN_BAND) {
+          const middle = (x1 + x2) / 2;
+          x1 = Math.max(left, Math.min(plotRight - MIN_BAND, middle - MIN_BAND / 2));
+          x2 = x1 + MIN_BAND;
+        }
+        return { key: b.key, x: x1, width: x2 - x1, tone: b.tone, active: !!b.active, label: b.label ?? null };
+      })
+      // the picked one on top
+      .sort((a, b) => Number(a.active) - Number(b.active));
+
     const dots = (i: number) =>
       series
         .filter((s) => s.values[i] != null)
         .map((s) => ({ key: s.key, x: xs[i], y: (s.axis === 'right' ? yRight : yLeft)(s.values[i]!), color: s.color }));
 
-    return { width, height, left, right, top, plotHeight, hasRight, lines, ticks, rightTicks, labels, xs, dots };
+    return { width, height, left, right, top, plotHeight, hasRight, lines, ticks, rightTicks, labels, xs, dots, bands };
   });
 
   protected readonly tip = computed(() => {

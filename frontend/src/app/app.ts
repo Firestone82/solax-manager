@@ -1,17 +1,20 @@
-import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, computed, effect, ElementRef, inject, OnDestroy, OnInit, signal, viewChild } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { DeviceDialog } from './components/device-dialog/device-dialog';
 import { ProgressDialog } from './components/progress-dialog/progress-dialog';
 import { Toaster } from './components/toaster/toaster';
+import { newAlerts } from './core/anomalies';
 import { DashboardStore } from './core/dashboard.store';
+import { DeviceService } from './core/device';
 import { clock } from './core/format';
 import { ThemeService } from './core/theme';
 
 @Component({
   selector: 'app-root',
-  imports: [ProgressDialog, Toaster, RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [DeviceDialog, ProgressDialog, Toaster, RouterOutlet, RouterLink, RouterLinkActive],
   styleUrl: './app.scss',
   template: `
-    <header class="bar">
+    <header class="bar" #bar>
       <div class="bar-inner">
         <a class="brand" routerLink="/" aria-label="Domácí elektrárna – přehled">
           <img src="icon.svg" alt="" width="34" height="34">
@@ -23,9 +26,12 @@ import { ThemeService } from './core/theme';
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z" /></svg>
             Přehled
           </a>
-          <a routerLink="/statistiky" routerLinkActive="active">
+          <a routerLink="/statistiky" routerLinkActive="active" [title]="alerts()?.title ?? ''">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>
             Statistiky
+            @if (alerts(); as a) {
+              <span class="badge" [class.warn]="a.warning">{{ a.count }}<span class="visually-hidden">, {{ a.title }}</span></span>
+            }
           </a>
           <a routerLink="/reporty" routerLinkActive="active">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5M10 13h6M10 17h6" /></svg>
@@ -54,6 +60,12 @@ import { ThemeService } from './core/theme';
               <span>{{ c.seconds }} s</span>
             </button>
           }
+          <button type="button" class="device" (click)="deviceDialog().open()"
+                  [title]="device.name() ? 'Toto zařízení: ' + device.name() + ' – kliknutím přejmenuješ' : 'Pojmenovat toto zařízení'"
+                  [attr.aria-label]="device.name() ? 'Zařízení ' + device.name() + ', přejmenovat' : 'Pojmenovat toto zařízení'">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="13" height="10" rx="1.5" /><path d="M7 18h5M9.5 14v4" /><rect x="17" y="9" width="5" height="11" rx="1.2" /></svg>
+            <span>{{ device.name() ?? 'Pojmenovat' }}</span>
+          </button>
           <button type="button" class="theme" (click)="theme.toggle()"
                   [attr.aria-label]="theme.theme() === 'dark' ? 'Přepnout na světlý motiv' : 'Přepnout na tmavý motiv'"
                   [title]="theme.theme() === 'dark' ? 'Světlý motiv' : 'Tmavý motiv'">
@@ -74,12 +86,34 @@ import { ThemeService } from './core/theme';
       <router-outlet />
     </main>
     <app-progress-dialog />
+    <app-device-dialog />
     <app-toaster />
   `,
 })
 export class App implements OnInit, OnDestroy {
   protected readonly store = inject(DashboardStore);
   protected readonly theme = inject(ThemeService);
+  protected readonly device = inject(DeviceService);
+  protected readonly deviceDialog = viewChild.required(DeviceDialog);
+
+  /** An unnamed browser is asked for a name once the dashboard knows changes can be made from it. */
+  private readonly askForName = effect(() => {
+    if (this.store.config()?.allowControl) {
+      this.deviceDialog().askIfUnnamed();
+      this.askForName.destroy();
+    }
+  });
+
+  /** Odd behaviour of the battery not seen yet, shown on the statistics tab. */
+  protected readonly alerts = computed(() => {
+    const unseen = this.store.unseenAnomalies();
+    if (!unseen.length) return null;
+    return {
+      count: unseen.length,
+      warning: unseen[0].severity === 'WARNING',
+      title: `${newAlerts(unseen.length)} na neobvyklé chování baterie`,
+    };
+  });
 
   /** Whether the dashboard is getting data, and how fresh it is. */
   protected readonly status = computed(() => {
@@ -92,6 +126,10 @@ export class App implements OnInit, OnDestroy {
   /** Ticks every second for the countdown. */
   private readonly now = signal(Date.now());
   private ticker: ReturnType<typeof setInterval> | null = null;
+
+  /** The bar's height as --bar-height, so headers further down can stick right under it. */
+  private readonly bar = viewChild.required<ElementRef<HTMLElement>>('bar');
+  private barObserver: ResizeObserver | null = null;
 
   /** Time to the next automatic refresh, and how much of the wait is behind. */
   protected readonly countdown = computed(() => {
@@ -110,11 +148,18 @@ export class App implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.store.start();
     this.ticker = setInterval(() => this.now.set(Date.now()), 1000);
+    if (typeof ResizeObserver !== 'undefined') {
+      const bar = this.bar().nativeElement;
+      this.barObserver = new ResizeObserver(() =>
+        document.documentElement.style.setProperty('--bar-height', `${bar.getBoundingClientRect().height}px`));
+      this.barObserver.observe(bar);
+    }
   }
 
   ngOnDestroy(): void {
     this.store.stop();
     if (this.ticker) clearInterval(this.ticker);
+    this.barObserver?.disconnect();
   }
 
   protected refreshNow(): void {

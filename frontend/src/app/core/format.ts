@@ -128,6 +128,7 @@ export const ORIGIN_LABELS: Record<string, string> = {
   supply: 'Přípojka',
   system: 'Systém',
   report: 'Report',
+  modbus: 'Modbus',
 };
 
 export function origin(value: string | null | undefined): string {
