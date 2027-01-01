@@ -10,7 +10,7 @@ import { DashboardStore } from '../../core/dashboard.store';
 import { ToastService } from '../../core/toast';
 import { dayLabel, kwh, money, monthLabel, num1, percent, shortDay, stamp } from '../../core/format';
 import { hiddenSeries, LegendItem } from '../../core/legend';
-import { ReportDetail, ReportMonth, ReportRun, Reports, ReportStep, SummaryRow } from '../../core/models';
+import { ReportDetail, ReportMonth, ReportRecipient, ReportRun, Reports, ReportStep, SummaryRow } from '../../core/models';
 
 /** A row of the report as the page shows it: the sums the files leave to the reader, per supply too. */
 export interface Totals {
@@ -163,6 +163,7 @@ const TRIGGER_LABELS: Record<ReportRun['trigger'], string> = {
   SCHEDULE: 'plán',
   CATCH_UP: 'dohnání po restartu',
   MANUAL: 'ručně',
+  SEND: 'jen odeslání',
 };
 
 const MONTH_SERIES = [
@@ -204,8 +205,12 @@ export class ReportsPage implements OnInit, OnDestroy {
   protected readonly detail = signal<ReportDetail | null>(null);
   protected readonly detailLoading = signal(false);
   protected readonly dayQuery = signal('');
-  /** The email action waiting for confirmation. */
-  protected readonly confirming = signal(false);
+  /** The choice of who to mail the month's report to. */
+  protected readonly sending = signal(false);
+  protected readonly customAddress = signal('');
+  protected readonly customTemplate = signal('energy-report-cs.html');
+  /** The run whose repeat waits for confirmation. */
+  protected readonly confirmingRun = signal<number | null>(null);
   protected readonly starting = signal(false);
   protected readonly otherMonth = signal(previousMonth());
 
@@ -244,8 +249,7 @@ export class ReportsPage implements OnInit, OnDestroy {
       const running = !!data.running;
       if (this.wasRunning && !running) {
         const last = data.runs[0];
-        if (last?.status === 'OK') this.toast.success(`Report za ${monthLabel(last.month)} je hotový`, last.message ?? undefined);
-        else if (last?.status === 'FAILED') this.toast.error(`Report za ${monthLabel(last.month)} se nepodařil`, last.message ?? 'Podrobnosti jsou v posledních bězích.');
+        if (last) this.announce(last);
         if (last && this.selected() === last.month) void this.loadDetail(last.month);
       }
       this.wasRunning = running;
@@ -253,6 +257,18 @@ export class ReportsPage implements OnInit, OnDestroy {
       if (running) setTimeout(() => void this.load(), 3000);
     } catch (e) {
       this.error.set((e as Error).message);
+    }
+  }
+
+  private announce(run: ReportRun): void {
+    const report = `Report za ${monthLabel(run.month)}`;
+    const sendOnly = run.trigger === 'SEND';
+    if (run.status === 'FAILED') {
+      this.toast.error(`${report} se nepodařil${sendOnly ? 'o odeslat' : ''}`, run.message ?? 'Podrobnosti jsou v posledních bězích.');
+    } else if (run.undelivered.length) {
+      this.toast.warning(`${report} nedostali všichni`, run.message ?? undefined);
+    } else {
+      this.toast.success(`${report} je ${sendOnly ? 'odeslaný' : 'hotový'}`, run.message ?? undefined);
     }
   }
 
@@ -386,7 +402,7 @@ export class ReportsPage implements OnInit, OnDestroy {
       return;
     }
     this.selected.set(month);
-    this.confirming.set(false);
+    this.sending.set(false);
     this.dayQuery.set('');
     void this.router.navigate([], { queryParams: { mesic: month }, queryParamsHandling: 'merge', replaceUrl: true });
     await this.loadDetail(month);
@@ -442,8 +458,55 @@ export class ReportsPage implements OnInit, OnDestroy {
   protected readonly running = computed(() => this.data()?.running ?? null);
   protected readonly canRun = computed(() => this.store.controllable() && !this.running() && !this.starting());
 
+  /** Mails the report as it was made, without downloading anything. */
+  protected async send(month: string, recipients: ReportRecipient[]): Promise<void> {
+    this.confirmingRun.set(null);
+    this.starting.set(true);
+    try {
+      await this.api.sendReport(month, recipients);
+      this.sending.set(false);
+      this.customAddress.set('');
+      this.toast.info(`Odesílám report za ${monthLabel(month)}`, recipients.map((r) => r.address).join(', '));
+      this.wasRunning = true;
+      await this.load();
+    } catch (e) {
+      this.toast.error('Report se nepodařilo odeslat', (e as Error).message);
+    } finally {
+      this.starting.set(false);
+    }
+  }
+
+  /**
+   * What can be repeated of each run that failed: mailing the addresses still without the
+   * report, or the whole report when it never got to the mailing. Later runs that made up for
+   * it are taken into account.
+   */
+  protected readonly repeats = computed(() => {
+    const runs = this.data()?.runs ?? [];
+    const repeats = new Map<number, { recipients: ReportRecipient[] }>();
+    runs.forEach((run, i) => {
+      const later = runs.slice(0, i).filter((r) => r.month === run.month);
+      if (run.undelivered.length) {
+        const reached = new Set(later.flatMap((r) => r.delivered.map((d) => d.address.toLowerCase())));
+        const recipients = run.undelivered.filter((r) => !reached.has(r.address.toLowerCase()));
+        if (recipients.length) repeats.set(run.id, { recipients });
+      } else if (run.status === 'FAILED' && run.email && run.trigger !== 'SEND' && !later.some((r) => r.status === 'OK' && r.emailsSent > 0)) {
+        repeats.set(run.id, { recipients: [] });
+      }
+    });
+    return repeats;
+  });
+
+  protected repeat(run: ReportRun, recipients: ReportRecipient[]): void {
+    void (recipients.length ? this.send(run.month, recipients) : this.run(run.month, true));
+  }
+
+  protected addresses(recipients: ReportRecipient[]): string {
+    return recipients.map((r) => r.address).join(', ');
+  }
+
   protected async run(month: string, email: boolean): Promise<void> {
-    this.confirming.set(false);
+    this.confirmingRun.set(null);
     this.starting.set(true);
     try {
       await this.api.runReport(month, email);
@@ -460,6 +523,7 @@ export class ReportsPage implements OnInit, OnDestroy {
 
   protected runStatus(run: ReportRun): string {
     if (run.status === 'RUNNING') return 'běží';
+    if (run.status === 'OK' && run.undelivered.length) return `odesláno ${run.emailsSent} z ${run.emailsSent + run.undelivered.length}`;
     if (run.status === 'OK') return run.emailsSent > 0 ? `odesláno (${run.emailsSent})` : 'hotovo';
     return 'chyba';
   }

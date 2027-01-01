@@ -12,6 +12,7 @@ import {
   ModuleInfo,
   Operation,
   ReportDetail,
+  ReportRecipient,
   ReportRun,
   Reports,
   Overview,
@@ -151,6 +152,11 @@ export class ApiService {
 
   runReport(month: string, email: boolean): Promise<ReportRun> {
     return this.post(`/api/reports/${month}/run`, { email });
+  }
+
+  /** Mails a report made before; the template matters only for an address that is not configured. */
+  sendReport(month: string, recipients: ReportRecipient[]): Promise<ReportRun> {
+    return this.post(`/api/reports/${month}/send`, { recipients });
   }
 
   reportExcelUrl(month: string): string {

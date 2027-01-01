@@ -393,10 +393,17 @@ export interface SummaryRow {
 
 export type ReportStep = 'METER' | 'INVERTER' | 'PRICES' | 'CALCULATION' | 'EXPORT' | 'MAIL';
 
+/** An address the report goes to, in the template of its language. */
+export interface ReportRecipient {
+  address: string;
+  template: string | null;
+}
+
 export interface ReportRun {
   id: number;
   month: string;
-  trigger: 'SCHEDULE' | 'CATCH_UP' | 'MANUAL';
+  /** SEND only mails a report made before. */
+  trigger: 'SCHEDULE' | 'CATCH_UP' | 'MANUAL' | 'SEND';
   email: boolean;
   startedAt: string;
   finishedAt: string | null;
@@ -404,6 +411,9 @@ export interface ReportRun {
   step: ReportStep | null;
   message: string | null;
   emailsSent: number;
+  /** Who got the report and who did not; empty in runs made before this was kept. */
+  delivered: ReportRecipient[];
+  undelivered: ReportRecipient[];
 }
 
 export interface ReportMonth {
@@ -418,7 +428,8 @@ export interface Reports {
   scheduled: boolean;
   nextRun: string | null;
   mail: boolean;
-  recipients: number;
+  /** Who is set to get the report; empty when the dashboard may not control anything. */
+  recipients: ReportRecipient[];
   directory: string;
   running: ReportRun | null;
   months: ReportMonth[];
