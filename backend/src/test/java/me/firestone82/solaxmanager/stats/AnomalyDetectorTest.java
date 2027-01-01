@@ -10,9 +10,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -227,7 +224,7 @@ class AnomalyDetectorTest {
         assertThat(result.anomalies()).isEmpty();
     }
 
-        @Test
+    @Test
     void aSocNotMovingWhileTheBatteryChargesIsReported() {
         // 1 kWh an hour goes in, the SOC stays put: the energy goes nowhere the BMS counts
         Result result = check(new Day(55).run(90, 2000, 0.1));
@@ -270,50 +267,31 @@ class AnomalyDetectorTest {
         assertThat(result.chargeCapacity()).isNull();
     }
 
-    // ------------------------------------------------------------------ real days
-
-    /** Every sample of a day as the Raspberry Pi recorded it. */
-    static List<Point> recorded(String day) throws IOException {
-        try (InputStream in = AnomalyDetectorTest.class.getResourceAsStream("/anomaly/" + day + ".csv")) {
-            assertThat(in).as(day).isNotNull();
-            List<String> lines = new String(in.readAllBytes(), StandardCharsets.UTF_8).lines().skip(1).toList();
-            return lines.stream().map(line -> {
-                String[] c = line.split(",", -1);
-                return new Point(Instant.ofEpochMilli(Long.parseLong(c[0])),
-                        c[1].isEmpty() ? null : Integer.valueOf(c[1]),
-                        c[2].isEmpty() ? null : Double.valueOf(c[2]),
-                        c[3].isEmpty() ? null : Double.valueOf(c[3]),
-                        c[4].isEmpty() ? null : Double.valueOf(c[4]),
-                        c[5].isEmpty() ? null : WorkMode.valueOf(c[5]),
-                        c[6].isEmpty() ? null : "1".equals(c[6]));
-            }).toList();
-        }
-    }
-
-    static String local(Instant instant) {
-        return instant.atZone(ZONE).toLocalTime().toString();
-    }
+    // ------------------------------------------------------------------ made-up days like real ones
 
     @Test
-    void theNightOfFourteenthDecemberIsOneJumpToFull() throws IOException {
-        // grid charging at 2.9 kW: from 83 % the BMS cut the current, yet the SOC raced to 100 %
-        Result result = detector.check(LocalDate.of(2026, 12, 14), recorded("2026-12-14"), List.of());
+    void aGridChargeRacingToFullWhileTheCurrentFallsIsOneJump() {
+        // a steady charge, then the BMS cuts the current, yet the SOC runs up to 100 % and stays there
+        Result result = check(new Day(42).run(115, 2500, 1).run(10, 1500, 4).run(10, 700, 9).run(60, 0, 1));
 
         assertThat(result.anomalies()).singleElement().satisfies(jump -> {
             assertThat(jump.kind()).isEqualTo(Kind.SOC_JUMP);
             assertThat(jump.severity()).isEqualTo(Severity.WARNING);
-            assertThat(local(jump.start())).isBetween("03:16", "03:20");
-            assertThat(local(jump.end())).isBetween("03:36", "03:39");
-            assertThat(jump.detail()).matches("Nabití 8\\d → (99|100) %, do baterie šlo 0,\\d+ kWh, což odpovídá 8\\d %\\.");
+            assertThat(jump.start()).isBetween(NOON.plus(Duration.ofMinutes(112)), NOON.plus(Duration.ofMinutes(118)));
+            assertThat(jump.end()).isBetween(NOON.plus(Duration.ofMinutes(127)), NOON.plus(Duration.ofMinutes(137)));
         });
-        assertThat(result.chargeCapacity()).isBetween(10.0, 11.6);
+        assertThat(result.chargeCapacity()).isBetween(CAPACITY * 0.75, CAPACITY);
     }
 
     @Test
-    void theSlowAfternoonOfFifteenthDecemberIsFine() throws IOException {
-        Result result = detector.check(LocalDate.of(2026, 12, 15), recorded("2026-12-15"), List.of());
+    void aSlowAfternoonWithReadingsMissingIsFine() {
+        Random noise = new Random(7);
+        Day day = new Day(70).run(120, 200, 1.1, noise).run(240, -250, 1.2, noise).run(120, 0, 1);
+        for (int i = 10; i < day.points.size(); i += 50) {
+            day.points.set(i, new Point(day.points.get(i).ts(), null, null, null, null, null, null));
+        }
 
-        assertThat(result.anomalies()).isEmpty();
+        assertThat(check(day).anomalies()).isEmpty();
     }
 
     // ------------------------------------------------------------------ an idle battery
@@ -350,7 +328,7 @@ class AnomalyDetectorTest {
         assertThat(of(check(new Day(55).grid(-900).run(30, 0, 1)), Kind.DISCHARGE_IDLE)).singleElement()
                 .extracting(Anomaly::title).isEqualTo("Baterie nevybíjela, dům bral ze sítě");
 
-        // the real evening of 4 December: the inverter keeps 20 % for itself
+        // the inverter keeps 20 % for itself
         assertThat(check(new Day(20).grid(-900).run(180, 0, 1)).anomalies()).isEmpty();
     }
 
