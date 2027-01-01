@@ -2,6 +2,7 @@ package me.firestone82.solaxmanager.report;
 
 import me.firestone82.solaxmanager.report.mail.ReportMailerAccess;
 import org.junit.jupiter.api.Test;
+import org.springframework.mail.javamail.JavaMailSenderImpl;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -37,6 +38,23 @@ class ReportMailerTest {
             var december = ReportMailerAccess.render(template, variables).html();
             assertThat(december).doesNotContain(label, "{{overflowPrice}}", "{{#showSecondSurcharge}}");
             assertThat(december).contains(template.contains("-cs") ? "13,5 Kč" : "13.5 CZK");
+        }
+    }
+
+    /** What happened on 1 January 2027: the server went silent in the middle of the first email. */
+    @Test
+    void anAddressWhoseConnectionHangsIsTriedAgainAfterTheOthers() throws Exception {
+        try (var server = new SilentOnceSmtpServer()) {
+            var sender = new JavaMailSenderImpl();
+            sender.setHost("localhost");
+            sender.setPort(server.port());
+            sender.getJavaMailProperties().put("mail.smtp.timeout", "300");
+
+            var delivery = ReportMailerAccess.send(sender, Map.of("date", YearMonth.of(2026, 12)));
+
+            assertThat(delivery.undelivered()).isEmpty();
+            assertThat(delivery.delivered()).extracting(ReportProperties.Recipient::address).containsExactly("rodina@example.com", "pavel@example.com");
+            assertThat(server.recipients).containsExactly("pavel@example.com", "rodina@example.com", "pavel@example.com");
         }
     }
 

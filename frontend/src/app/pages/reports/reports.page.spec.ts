@@ -4,7 +4,7 @@ import { computed } from '@angular/core';
 import { ApiService } from '../../core/api.service';
 import { DashboardStore } from '../../core/dashboard.store';
 import { setZone } from '../../core/format';
-import { Reports, SummaryRow } from '../../core/models';
+import { ReportRun, Reports, SummaryRow } from '../../core/models';
 import { breakdown, monthsCount, yearsCount, plain, ReportsPage, sumTotals, totals } from './reports.page';
 
 function row(date: string, values: Partial<SummaryRow> = {}): SummaryRow {
@@ -19,7 +19,10 @@ const REPORTS: Reports = {
   scheduled: true,
   nextRun: '2027-01-01T08:00:00Z',
   mail: true,
-  recipients: 2,
+  recipients: [
+    { address: 'pavel@example.com', template: 'energy-report.html' },
+    { address: 'rodina@example.com', template: 'energy-report-cs.html' },
+  ],
   directory: '/data/reports',
   running: null,
   months: [
@@ -27,7 +30,7 @@ const REPORTS: Reports = {
     { month: '2026-06', total: row('2026-06-01T00:00:00', { yield: 1100 }), surcharge: 0, excel: true },
     { month: '2025-11', total: row('2025-11-01T00:00:00', { yield: 280 }), surcharge: 0, excel: false },
   ],
-  runs: [{ id: 1, month: '2026-11', trigger: 'SCHEDULE', email: true, startedAt: '2026-12-01T08:00:00Z', finishedAt: '2026-12-01T08:06:00Z', status: 'OK', step: null, message: 'výroba 330 kWh', emailsSent: 2 }],
+  runs: [{ id: 1, month: '2026-11', trigger: 'SCHEDULE', email: true, startedAt: '2026-12-01T08:00:00Z', finishedAt: '2026-12-01T08:06:00Z', status: 'OK', step: null, message: 'výroba 330 kWh', emailsSent: 2, delivered: [], undelivered: [] }],
 };
 
 describe('ReportsPage', () => {
@@ -157,5 +160,72 @@ describe('ReportsPage', () => {
     expect(tip.textContent).toContain('měřená síť');
     expect(tip.textContent).toContain('druhá přípojka');
     expect(tip.textContent).toContain('Celkem');
+  });
+
+  describe('mailing', () => {
+    const [pavel, rodina] = REPORTS.recipients;
+    const run = (id: number, values: Partial<ReportRun>): ReportRun => ({ ...REPORTS.runs[0], id, ...values });
+
+    async function open(runs: ReportRun[]) {
+      const api = {
+        reports: vi.fn().mockResolvedValue({ ...REPORTS, runs }),
+        report: vi.fn().mockResolvedValue({ month: '2026-11', total: REPORTS.months[0].total, surcharge: 0, daily: [], bestExportDays: [] }),
+        reportExcelUrl: () => '/excel',
+        sendReport: vi.fn().mockResolvedValue(REPORTS.runs[0]),
+        runReport: vi.fn().mockResolvedValue(REPORTS.runs[0]),
+      };
+      TestBed.configureTestingModule({
+        providers: [provideRouter([]), { provide: ApiService, useValue: api }, { provide: DashboardStore, useValue: { controllable: computed(() => true) } }],
+      });
+      const fixture = TestBed.createComponent(ReportsPage);
+      await fixture.whenStable();
+      const el = fixture.nativeElement as HTMLElement;
+      const click = async (text: string, root: ParentNode = el) => {
+        Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent!.trim().startsWith(text))!.click();
+        await fixture.whenStable();
+      };
+      return { api, fixture, el, click };
+    }
+
+    it('sends a month to one set recipient or to another address', async () => {
+      const { api, fixture, el, click } = await open(REPORTS.runs);
+      Element.prototype.scrollIntoView ??= () => undefined;
+      await click('listopad 2026');
+      await click('Odeslat e-mailem');
+      await click('Odeslat', el.querySelectorAll('.send li')[1]);
+      expect(api.sendReport).toHaveBeenLastCalledWith('2026-11', [rodina]);
+
+      await click('Odeslat e-mailem');
+      const input = el.querySelector<HTMLInputElement>('.send input')!;
+      input.value = 'new@example.com';
+      input.dispatchEvent(new Event('input'));
+      await fixture.whenStable();
+      await click('Odeslat', el.querySelector('.send form')!);
+      expect(api.sendReport).toHaveBeenLastCalledWith('2026-11', [{ address: 'new@example.com', template: 'energy-report-cs.html' }]);
+    });
+
+    it('offers a run that missed someone to be sent again, to them only', async () => {
+      const { api, el, click } = await open([run(2, { emailsSent: 1, delivered: [rodina], undelivered: [pavel] })]);
+      expect(el.querySelector('.run .chip')!.textContent).toBe('odesláno 1 z 2');
+      await click('Odeslat znovu');
+      expect(api.sendReport).not.toHaveBeenCalled();
+      await click('Odeslat', el.querySelector('.run .confirm')!);
+      expect(api.sendReport).toHaveBeenCalledWith('2026-11', [pavel]);
+    });
+
+    it('offers nothing once a later run reached them', async () => {
+      const { el } = await open([
+        run(3, { trigger: 'SEND', emailsSent: 1, delivered: [pavel] }),
+        run(2, { emailsSent: 1, delivered: [rodina], undelivered: [pavel] }),
+      ]);
+      expect(el.querySelectorAll('.run button').length).toBe(0);
+    });
+
+    it('makes the whole report again when it failed before the mailing', async () => {
+      const { api, el, click } = await open([run(2, { status: 'FAILED', step: 'METER', emailsSent: 0 })]);
+      await click('Zpracovat a odeslat znovu');
+      await click('Odeslat', el.querySelector('.run .confirm')!);
+      expect(api.runReport).toHaveBeenCalledWith('2026-11', true);
+    });
   });
 });

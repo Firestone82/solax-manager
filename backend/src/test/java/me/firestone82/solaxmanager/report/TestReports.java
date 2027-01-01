@@ -1,5 +1,6 @@
 package me.firestone82.solaxmanager.report;
 
+import java.time.Duration;
 import java.time.YearMonth;
 import java.util.List;
 
@@ -30,6 +31,6 @@ final class TestReports {
                 new ReportProperties.Mail(true, "fve@example.com", "Solax Manager",
                         List.of(new ReportProperties.Recipient("pavel@example.com", "energy-report.html"),
                                 new ReportProperties.Recipient("rodina@example.com", "energy-report-cs.html")),
-                        List.of()));
+                        List.of(), 3, Duration.ZERO));
     }
 }

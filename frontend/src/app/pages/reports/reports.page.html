@@ -6,7 +6,7 @@
         <p class="sub">
           @if (d.scheduled && d.nextRun) {
             Další report {{ fmt.stamp(d.nextRun) }}
-            @if (d.mail) { – e-mailem {{ d.recipients }} {{ d.recipients === 1 ? 'příjemci' : 'příjemcům' }} } @else { – bez e-mailu }.
+            @if (d.mail) { – e-mailem@if (d.recipients.length; as n) { {{ n }} {{ n === 1 ? 'příjemci' : 'příjemcům' }}} } @else { – bez e-mailu }.
           } @else {
             Automatický report je vypnutý (report.enabled), dělá se jen odsud.
           }
@@ -24,7 +24,10 @@
   </header>
 
   @if (running(); as r) {
-    <p class="running" role="status"><i aria-hidden="true"></i>Dělá se report za {{ fmt.monthLabel(r.month) }} – stahují se data z portálů, může to trvat několik minut.</p>
+    <p class="running" role="status"><i aria-hidden="true"></i>
+      @if (r.trigger === 'SEND') { Odesílá se report za {{ fmt.monthLabel(r.month) }}. }
+      @else { Dělá se report za {{ fmt.monthLabel(r.month) }} – stahují se data z portálů, může to trvat několik minut. }
+    </p>
   }
   @if (error(); as e) {
     <p class="error" role="alert">{{ e }}</p>
@@ -158,18 +161,39 @@
         }
         <button type="button" class="btn" [disabled]="!canRun()" (click)="run(month, false)"
                 title="Znovu spočítá měsíc z uložených dat (chybějící stáhne) a přepíše soubory; e-mail se neposílá">Zpracovat znovu</button>
-        @if (!confirming()) {
-          <button type="button" class="btn" [disabled]="!canRun() || !data()?.mail" (click)="confirming.set(true)"
-                  [title]="data()?.mail ? 'Zpracuje měsíc a pošle report e-mailem' : 'E-mail není nastavený (report.mail)'">Odeslat e-mailem…</button>
-        } @else {
-          <span class="confirm" role="group" aria-label="Potvrzení odeslání">
-            Poslat {{ data()?.recipients }} {{ data()?.recipients === 1 ? 'příjemci' : 'příjemcům' }}?
-            <button type="button" class="btn primary small" (click)="run(month, true)">Odeslat</button>
-            <button type="button" class="btn small" (click)="confirming.set(false)">Zrušit</button>
-          </span>
-        }
+        <button type="button" class="btn" [disabled]="!canRun() || !data()?.mail" [attr.aria-expanded]="sending()" (click)="sending.set(!sending())"
+                [title]="data()?.mail ? 'Pošle hotový report vybraným příjemcům' : 'E-mail není nastavený (report.mail)'">Odeslat e-mailem…</button>
       </div>
     </header>
+
+    @if (sending()) {
+      <div class="send" role="group" aria-label="Komu report poslat">
+        <p class="muted">Pošle se report tak, jak je uložený. Data se znovu nestahují.</p>
+        <ul>
+          @for (r of data()?.recipients; track r.address) {
+            <li>
+              <span class="address">{{ r.address }}</span>
+              <button type="button" class="btn small" [disabled]="!canRun()" [attr.aria-label]="'Odeslat na ' + r.address" (click)="send(month, [r])">Odeslat</button>
+            </li>
+          }
+        </ul>
+        <form (submit)="$event.preventDefault(); send(month, [{ address: customAddress().trim(), template: customTemplate() }])">
+          <input type="email" required placeholder="Jiná adresa" aria-label="Jiná adresa" autocomplete="email"
+                 [value]="customAddress()" (input)="customAddress.set($any($event.target).value)">
+          <select aria-label="Jazyk e-mailu" [value]="customTemplate()" (change)="customTemplate.set($any($event.target).value)">
+            <option value="energy-report-cs.html">česky</option>
+            <option value="energy-report.html">anglicky</option>
+          </select>
+          <button type="submit" class="btn small" [disabled]="!canRun() || !customAddress().trim()">Odeslat</button>
+        </form>
+        <div class="send-foot">
+          @if ((data()?.recipients?.length ?? 0) > 1) {
+            <button type="button" class="btn primary small" [disabled]="!canRun()" (click)="send(month, data()!.recipients)">Odeslat všem nastaveným ({{ data()!.recipients.length }})</button>
+          }
+          <button type="button" class="btn small" (click)="sending.set(false)">Zavřít</button>
+        </div>
+      </div>
+    }
 
     @if (detailLoading() && !detail()) {
       <div class="skeleton" style="height: 10rem"></div>
@@ -276,12 +300,26 @@
     <h2>Poslední běhy</h2>
     <ul class="runs">
       @for (r of data()!.runs; track r.id) {
-        <li [class]="'run ' + r.status.toLowerCase()">
+        <li [class]="'run ' + r.status.toLowerCase()" [class.partial]="r.status === 'OK' && r.undelivered.length">
           <span class="chip">{{ runStatus(r) }}</span>
           <span class="what">
             <strong>{{ fmt.monthLabel(r.month) }}</strong>
             <span class="muted">{{ fmt.stamp(r.startedAt) }} · {{ triggers[r.trigger] }}@if (r.step) { · {{ steps[r.step] }} }</span>
             @if (r.message) { <span class="message">{{ r.message }}</span> }
+            @if (r.undelivered.length) { <span class="message">Nedoručeno: {{ addresses(r.undelivered) }}</span> }
+            @if (repeats().get(r.id); as again) {
+              @if (confirmingRun() === r.id) {
+                <span class="confirm" role="group" aria-label="Potvrzení opakování">
+                  {{ again.recipients.length ? 'Poslat na ' + addresses(again.recipients) + '?' : 'Zpracovat znovu a poslat všem příjemcům?' }}
+                  <button type="button" class="btn primary small" [disabled]="!canRun()" (click)="repeat(r, again.recipients)">Odeslat</button>
+                  <button type="button" class="btn small" (click)="confirmingRun.set(null)">Zrušit</button>
+                </span>
+              } @else {
+                <span><button type="button" class="btn small" [disabled]="!canRun() || !data()?.mail" (click)="confirmingRun.set(r.id)">
+                  {{ again.recipients.length ? 'Odeslat znovu…' : 'Zpracovat a odeslat znovu…' }}
+                </button></span>
+              }
+            }
           </span>
         </li>
       }
