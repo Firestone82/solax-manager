@@ -18,9 +18,9 @@ import {
   Overview,
   Plan,
   Prices,
-  Sample,
   SellingPlan,
   SellingState,
+  StatsDay,
   StatsRange,
   Timeline,
   Weather,
@@ -103,8 +103,8 @@ export class ApiService {
     return this.get('/api/stats/daily', { from, to });
   }
 
-  samples(day: string): Promise<Sample[]> {
-    return this.get('/api/stats/samples', { day });
+  statsDay(day: string): Promise<StatsDay> {
+    return this.get('/api/stats/day', { day });
   }
 
   setWorkMode(mode: WorkMode): Promise<Accepted> {

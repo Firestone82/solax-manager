@@ -27,6 +27,11 @@ public class SimulatedConnectionSwitch implements ConnectionSwitch {
         listeners.forEach(listener -> listener.accept(newState));
     }
 
+    /** An edge the input reports without the state changing - contact bounce. */
+    public void bounce() {
+        listeners.forEach(listener -> listener.accept(state));
+    }
+
     @Override
     public void addListener(Consumer<SupplyState> listener) {
         listeners.add(listener);

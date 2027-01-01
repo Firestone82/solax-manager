@@ -208,6 +208,49 @@ stats:
   weather-retention: 400d
   price-retention: 1100d
 
+  # Odd behaviour of the battery, shown on the statistics page (its tab counts what is new).
+  # The SOC is compared with the energy that went in or out of the battery: 1.16 kWh is
+  # 10 % of an 11.6 kWh battery. Cells out of balance show as the SOC jumping when the BMS
+  # recalculates it near full or empty, and as charges that move it more or less than their
+  # energy should. A finished day is checked once (just after midnight; the days recorded
+  # before this was added are caught up with a month every ten minutes), today on request.
+  checks:
+    enabled: true
+    battery-capacity: ${automation.selling.battery-capacity}
+    # Samples further apart are not compared - the energy between them is unknown.
+    max-gap: 10m
+    soc-jump:
+      # The SOC moving this many points further than the energy explains, within the window.
+      # Twice as many is a warning.
+      points: 5
+      window: 10m
+    capacity:
+      # A charge or discharge whose SOC change is off by more than this share of what its
+      # energy should give (twice as much is a warning) ...
+      tolerance: 0.3
+      # ... judged when its energy is worth at least this many SOC points ...
+      min-points: 10
+      # ... and reported only when off by at least this many: over hours of a low power the
+      # SOC's rounding and a coarsely read battery power add up to a few points.
+      min-difference: 5
+    idle:
+      # In self-use with no remote control running, the battery under this power (W) ...
+      battery-power: 100
+      # ... while at least this much (W) goes to the grid (it could charge) or comes from it
+      # (it could discharge) ...
+      grid-power: 300
+      # ... for at least this long. Three times as long is a warning.
+      duration: 20m
+      # Not charging at or above this SOC is normal: the battery is full or balancing.
+      charge-below: 95
+      # Not discharging at or below this SOC is normal: keep it above the self-use minimum
+      # SOC set on the inverter (the battery has been seen to stop at 20 %).
+      discharge-above: 30
+    # Battery temperature, degrees Celsius.
+    temperature:
+      min: 0
+      max: 45
+
 # -----------------------------------------------------------------------------
 #  Logs: one file per day in logs/, daily files of past months zipped into
 #  logs/archive/<yyyy-MM>.zip

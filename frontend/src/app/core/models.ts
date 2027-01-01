@@ -146,6 +146,8 @@ export interface Overview {
   lastModeChange: ModeChange | null;
   /** Rebuilt from the records of a past moment rather than read now. */
   history: boolean;
+  /** Odd behaviour of the battery in the last 7 days (whatever moment is shown) - what the statistics tab counts. */
+  anomalies: Anomaly[];
 }
 
 export interface PriceSlot {
@@ -232,6 +234,16 @@ export interface ActionEntry {
   detail: string | null;
   success: boolean;
   changed: boolean;
+  /** The device a dashboard action came from; null for what the automation did by itself. */
+  source: ActionSource | null;
+}
+
+export interface ActionSource {
+  /** What the device is called in the dashboard. */
+  name: string | null;
+  /** System and browser, e.g. "Android · Chrome". */
+  device: string | null;
+  address: string | null;
 }
 
 export interface PlannedAction {
@@ -288,6 +300,49 @@ export interface StatsRange {
   to: string;
   days: DailyStats[];
   currency: string;
+  /** Odd behaviour of the battery, oldest first. */
+  anomalies: Anomaly[];
+  /** The capacity each checked day's charging and discharging implied. */
+  battery: BatteryDay[];
+  /** Nominal battery capacity, kWh. */
+  batteryCapacity: number;
+  checksEnabled: boolean;
+  failures: ActionFailure[];
+}
+
+/** Repeated failures of the same action on one day, with the most recent details. */
+export interface ActionFailure {
+  id: number;
+  latest: string;
+  module: string;
+  title: string;
+  detail: string | null;
+  count: number;
+}
+
+export interface StatsDay {
+  samples: Sample[];
+  anomalies: Anomaly[];
+}
+
+export type AnomalyKind = 'SOC_JUMP' | 'CAPACITY' | 'CHARGE_IDLE' | 'DISCHARGE_IDLE' | 'TEMPERATURE';
+
+/** Something odd the statistics found in a day's samples. */
+export interface Anomaly {
+  day: string;
+  kind: AnomalyKind;
+  severity: 'INFO' | 'WARNING';
+  start: string;
+  end: string;
+  title: string;
+  detail: string;
+}
+
+/** kWh per 100 % of charge a day's charging and discharging implied; null when the battery moved too little. */
+export interface BatteryDay {
+  day: string;
+  chargeCapacity: number | null;
+  dischargeCapacity: number | null;
 }
 
 export interface Sample {

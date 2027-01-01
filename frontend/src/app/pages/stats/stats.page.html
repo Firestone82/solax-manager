@@ -1,19 +1,64 @@
-<section class="panel">
-  <header class="head">
-    <h1>Statistiky</h1>
-    <div class="segmented" role="group" aria-label="Období">
-      @for (r of ranges; track r) {
-        <button type="button" [class.on]="range() === r" [attr.aria-pressed]="range() === r" (click)="setRange(r)">
-          {{ r === 365 ? 'rok' : r + ' dní' }}
-        </button>
-      }
-    </div>
-  </header>
+<header class="head page-head">
+  <h1>Statistiky</h1>
+  <div class="segmented" role="group" aria-label="Období">
+    @for (r of ranges; track r) {
+      <button type="button" [class.on]="range() === r" [attr.aria-pressed]="range() === r" (click)="setRange(r)">
+        {{ r === 365 ? 'rok' : r + ' dní' }}
+      </button>
+    }
+  </div>
+</header>
+
+<section class="panel alerts" aria-labelledby="stats-alerts-title">
+  <h2 id="stats-alerts-title">Upozornění</h2>
 
   @if (error(); as e) {
     <p class="error" role="alert">{{ e }}</p>
+  } @else if (!loaded()) {
+    <div class="skeleton" style="height: 2rem"></div>
+  } @else if (alerts().length) {
+    <ul class="alert-list" id="stats-alert-list">
+      @for (alert of visibleAlerts(); track alert.key) {
+        <li>
+          @if (alert.anomaly; as a) {
+            <button type="button" class="alert-row battery-alert" (click)="showAnomaly(a)"
+                    [class.warning]="a.severity === 'WARNING'" title="Ukázat v průběhu dne">
+              <span class="alert-when">{{ fmt.stamp(a.start) }}</span>
+              <span>{{ a.title }}<span class="visually-hidden">{{ a.severity === 'WARNING' ? ' (výrazné)' : ' (mírné)' }}</span></span>
+            </button>
+          } @else if (alert.failure; as failure) {
+            <details class="action-alert">
+              <summary class="alert-row">
+                <span class="alert-when">{{ fmt.stamp(failure.latest) }}</span>
+                <span>{{ failure.title }}</span>
+                @if (failure.count > 1) {
+                  <span class="alert-count">{{ failure.count }}×</span>
+                }
+              </summary>
+              <p class="a-detail">{{ fmt.origin(failure.module) }}@if (failure.detail) { · {{ failure.detail }} }</p>
+            </details>
+          }
+        </li>
+      }
+    </ul>
+    <div class="alert-actions">
+      @if (alertLimit() < alerts().length) {
+        <button type="button" class="btn small" aria-controls="stats-alert-list" (click)="alertLimit.set(alertLimit() + 10)">
+          Další upozornění ({{ alerts().length - visibleAlerts().length }})
+        </button>
+      }
+      @if (alertLimit() > alertPreview && alerts().length > alertPreview) {
+        <button type="button" class="btn small" aria-controls="stats-alert-list" (click)="alertLimit.set(alertPreview)">
+          Zobrazit méně
+        </button>
+      }
+    </div>
+  } @else {
+    <p class="muted small">Za vybrané období nejsou žádná upozornění.</p>
   }
+</section>
 
+<section class="panel">
   @if (!loaded() && !error()) {
     <div class="skeleton" style="height: 5rem"></div>
   } @else {
@@ -50,7 +95,7 @@
   <app-legend [items]="energyLegend" [(hidden)]="energyHidden" />
 </section>
 
-<section class="panel" appChartFrame>
+<section class="panel curve" appChartFrame id="stats-curve">
   <header class="head">
     <h2>{{ curveTitle() }}</h2>
     <div class="curve-controls">
@@ -65,14 +110,37 @@
       <app-chart-expand />
     </div>
   </header>
+  @if (curveError(); as e) {
+    <p class="error" role="alert">{{ e }}</p>
+  }
   @if (samplesLoading()) {
     <div class="skeleton" style="height: 260px"></div>
   } @else {
     <app-line-chart [times]="curveTimes()" [titles]="curveTitles()" [series]="curveSeries()" [from]="curveRange().from" [to]="curveRange().to"
                     [hidden]="curveHidden()" [format]="formatCurve" [tickFormat]="tickPower" label="Výkon a nabití baterie během dne"
-                    empty="Pro tento den nejsou uložené vzorky – zapisují se každou minutu." />
+                    [bands]="curveBands()" empty="Pro tento den nejsou uložené vzorky – zapisují se každou minutu." />
   }
   <app-legend [items]="curveLegend" [(hidden)]="curveHidden" />
+  @if (curveAnomalies().length) {
+    <section class="day-alerts" aria-labelledby="day-alerts-title">
+      <h3 id="day-alerts-title">Neobvyklé chování baterie</h3>
+      <ul class="alert-list">
+        @for (a of curveAnomalies(); track anomalyKey(a)) {
+          <li>
+            <button type="button" class="alert-row day-alert" [class.warning]="a.severity === 'WARNING'"
+                    [attr.aria-pressed]="anomalyKey(a) === picked()" title="Zvýraznit v průběhu dne"
+                    (click)="picked.set(anomalyKey(a) === picked() ? null : anomalyKey(a))">
+              <span class="alert-when">{{ span(a) }}</span>
+              <span class="a-text">
+                <strong>{{ a.title }}<span class="visually-hidden">{{ a.severity === 'WARNING' ? ' (výrazné)' : ' (mírné)' }}</span></strong>
+                <span class="a-detail">{{ a.detail }}</span>
+              </span>
+            </button>
+          </li>
+        }
+      </ul>
+    </section>
+  }
 </section>
 
 <div class="charts">
@@ -97,6 +165,24 @@
   </section>
 </div>
 
+@if (checksEnabled()) {
+  <section class="panel" appChartFrame>
+    <header class="card-head">
+      <h2>Kapacita baterie podle měření <span class="muted h-note">jmenovitě {{ fmt.num1(batteryCapacity()) }} kWh</span></h2>
+      <app-chart-expand />
+    </header>
+    <app-bar-chart [categories]="categories()" [series]="capacitySeries()" [hidden]="capacityHidden()" [format]="formatKwh"
+                   [tickFormat]="tickKwh" label="Kapacita baterie podle nabíjení a vybíjení po dnech"
+                   empty="Za toto období se baterie nenabila ani nevybila dost na to, aby šla kapacita odhadnout." />
+    <app-legend [items]="capacityLegend" [(hidden)]="capacityHidden" />
+    <p class="note small muted">
+      Kolik kWh odpovídá 100 % nabití podle toho, kolik energie do baterie šlo nebo z ní odešlo a o kolik se přitom nabití posunulo
+      (den, kdy se posunulo aspoň o 20 %). Využitelná kapacita bývá o něco menší než jmenovitá – důležité je, jestli časem neklesá
+      nebo jestli se nabíjení a vybíjení nerozcházejí.
+    </p>
+  </section>
+}
+
 @if (days().length) {
   <section class="panel">
     <h2>Dny</h2>
@@ -114,6 +200,9 @@
             <th scope="col">Prodej baterie</th>
             <th scope="col">Nákup</th>
             <th scope="col">Baterie</th>
+            @if (checksEnabled()) {
+              <th scope="col">Upozornění</th>
+            }
           </tr>
         </thead>
         <tbody>

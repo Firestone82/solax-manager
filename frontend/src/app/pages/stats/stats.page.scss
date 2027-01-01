@@ -146,3 +146,167 @@ tbody tr:hover {
 .card-head h2 {
   margin: 0;
 }
+
+.page-head {
+  margin-bottom: 0;
+}
+
+.page-head h1 {
+  margin: 0;
+}
+
+.alerts > p {
+  margin-bottom: 0;
+}
+
+.alert-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.alert-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem 0.75rem;
+  padding: 0.45rem 0.65rem;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+button.alert-row,
+.action-alert {
+  width: 100%;
+  background: var(--surface-sunk);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--sun-ink);
+  border-radius: var(--radius-control);
+}
+
+button.alert-row.warning,
+.action-alert {
+  border-left-color: var(--danger);
+}
+
+.alert-row:hover,
+.day-alert[aria-pressed='true'] {
+  background: var(--surface);
+}
+
+.day-alert[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.alert-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.alert-when,
+.alert-count {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--step--1);
+  font-variant-numeric: tabular-nums;
+}
+
+.alerts .alert-when {
+  min-width: 7rem;
+}
+
+.alert-count {
+  margin-left: auto;
+}
+
+.action-alert summary {
+  list-style: none;
+}
+
+.action-alert summary::-webkit-details-marker {
+  display: none;
+}
+
+.action-alert summary::after {
+  content: '';
+  width: 0.4em;
+  height: 0.4em;
+  flex: none;
+  margin-left: auto;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-0.15em) rotate(45deg);
+}
+
+.action-alert[open] summary::after {
+  transform: rotate(225deg);
+}
+
+.action-alert summary:has(.alert-count)::after {
+  margin-left: 0;
+}
+
+.action-alert .a-detail {
+  margin: 0 0.65rem 0.55rem;
+  overflow-wrap: anywhere;
+}
+
+.alert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.alert-actions:not(:empty) {
+  margin-top: 0.6rem;
+}
+
+.day-alerts {
+  margin-top: 0.85rem;
+}
+
+.day-alerts h3 {
+  margin: 0 0 0.45rem;
+  font-size: 1rem;
+}
+
+.day-alert .alert-when {
+  min-width: 5.75rem;
+}
+
+.a-text {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.a-detail {
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+/* a chart's title with a quiet remark */
+.h-note {
+  margin-left: 0.4rem;
+  font-size: var(--step--1);
+  font-weight: 500;
+}
+
+/* scrolled to from an anomaly - clear of the sticky bar */
+.curve {
+  scroll-margin-top: calc(var(--bar-height, 4rem) + 0.75rem);
+}
+
+@media (max-width: 480px) {
+  .alert-row {
+    flex-wrap: wrap;
+  }
+
+  .alert-row .alert-when {
+    flex-basis: 100%;
+  }
+}

@@ -2,6 +2,7 @@ import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DashboardStore } from '../../core/dashboard.store';
 import { origin, time } from '../../core/format';
+import { ActionSource } from '../../core/models';
 
 /** What the automation decided and why. */
 @Component({
@@ -29,9 +30,13 @@ import { origin, time } from '../../core/format';
           <li [class.failed]="!a.success" [class.quiet]="!a.changed && a.success">
             <time [attr.datetime]="a.ts">{{ time(a.ts) }}</time>
             <div>
-              <p class="title"><span class="who" [class]="'who ' + a.module">{{ origin(a.module) }}</span> {{ a.title }}</p>
-              @if (a.detail) {
-                <p class="detail">{{ a.detail }}</p>
+              <p class="title">
+                <span class="who" [class]="'who ' + a.module">{{ origin(a.module) }}@if (a.source; as s) {<span class="from"
+                      [title]="sourceLabel(s)"> · {{ s.name ?? s.device ?? s.address }}</span>}</span>
+                {{ a.title }}
+              </p>
+              @if (a.detail || a.source) {
+                <p class="detail">{{ a.detail }}@if (a.source; as s) {@if (sourceDetail(s); as d) {<span class="via">{{ a.detail ? ' · ' : '' }}{{ d }}</span>}}</p>
               }
             </div>
           </li>
@@ -59,6 +64,8 @@ import { origin, time } from '../../core/format';
     .who.export { color: var(--danger); }
     .who.manual { color: var(--accent); }
     .who.charging { color: var(--charge); }
+    .from { font-weight: 600; }
+    .via { color: var(--muted); }
     .detail { color: var(--ink-soft); font-size: var(--step--1); overflow-wrap: anywhere; }
     li.quiet .title { font-weight: 400; color: var(--ink-soft); }
     li.failed { background: var(--alert-wash); border-radius: var(--radius-control); padding-inline: 0.5rem; }
@@ -70,6 +77,16 @@ export class Activity {
   protected readonly limits = [5, 10, 20, 50, 100];
   protected readonly time = time;
   protected readonly origin = origin;
+
+  protected sourceLabel(s: ActionSource): string {
+    return [s.name, s.device, s.address].filter(Boolean).join(' · ');
+  }
+
+  /** What the label in the title does not say already. */
+  protected sourceDetail(s: ActionSource): string {
+    const shown = s.name ?? s.device ?? s.address;
+    return [s.name, s.device, s.address].filter((part) => part && part !== shown).join(', ');
+  }
 
   protected set(onlyChanges: boolean, limit: number): void {
     this.store.setActionFilter(onlyChanges, limit);

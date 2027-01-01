@@ -1,5 +1,6 @@
 package me.firestone82.solaxmanager.operation;
 
+import me.firestone82.solaxmanager.activity.ClientSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -38,7 +39,16 @@ public class Operations {
     public Operation submit(ExecutorService executor, String title, String firstStep, Function<Operation, Outcome> work) {
         Operation operation = start(title);
         operation.step(firstStep);
-        executor.submit(() -> run(operation, work));
+        // what the operation changes is logged as coming from the device that asked for it
+        ClientSource source = ClientSource.current().orElse(null);
+        executor.submit(() -> {
+            ClientSource.bind(source);
+            try {
+                run(operation, work);
+            } finally {
+                ClientSource.unbind();
+            }
+        });
         return operation;
     }
 

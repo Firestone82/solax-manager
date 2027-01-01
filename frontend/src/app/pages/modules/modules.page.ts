@@ -84,7 +84,7 @@ import { ControlInfo, Fact, InfoTable, ModuleInfo } from '../../core/models';
     <ng-template #body let-facts="facts" let-tables="tables">
       <div class="facts">
         @for (f of asFacts(facts); track f.label) {
-          <div class="fact">
+          <div class="fact" [class.wide]="width(f.value) === 'wide'" [class.full]="width(f.value) === 'full'">
             <span class="label">{{ f.label }}</span>
             <span class="value">{{ f.value }}</span>
           </div>
@@ -134,7 +134,10 @@ import { ControlInfo, Fact, InfoTable, ModuleInfo } from '../../core/models';
     .description { margin-top: 0.25rem; color: var(--ink-soft); font-size: var(--step--1); }
     .switch { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; cursor: pointer; flex-shrink: 0; }
     .switch input { width: 2.4rem; height: 1.3rem; accent-color: var(--success); cursor: pointer; }
-    .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 0.5rem; }
+    .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 0.5rem; container-type: inline-size; }
+    /* a long value gets more room instead of a narrow, tall tile - only where the grid has the columns for it */
+    @container (min-width: 20rem) { .fact.wide { grid-column: span 2; } }
+    .fact.full { grid-column: 1 / -1; }
     .fact { display: grid; gap: 0.15rem; align-content: start; padding: 0.6rem 0.75rem; border-radius: var(--radius-control); background: var(--surface-sunk); border: 1px solid var(--line); }
     .fact .label { font-size: 0.75rem; color: var(--muted); font-weight: 600; }
     .fact .value { font-size: var(--step-0); font-weight: 700; line-height: 1.3; }
@@ -150,6 +153,12 @@ import { ControlInfo, Fact, InfoTable, ModuleInfo } from '../../core/models';
   `,
 })
 export class ModulesPage implements OnInit {
+  /** How much room a fact needs: text that would wrap into a tall tile spans two columns or the whole row. */
+  protected width(value: string): 'normal' | 'wide' | 'full' {
+    const length = value?.length ?? 0;
+    return length > 48 ? 'full' : length > 22 ? 'wide' : 'normal';
+  }
+
   private readonly api = inject(ApiService);
   private readonly store = inject(DashboardStore);
   private readonly toast = inject(ToastService);

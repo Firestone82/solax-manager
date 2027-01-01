@@ -153,7 +153,7 @@ export class ArmDialog {
     this.from = localInput(next);
     this.to = localInput(new Date(next.getTime() + 3_600_000));
     if (power) this.power = power;
-    this.targetSoc = targetSoc ?? (this.kind() === 'buy' ? 90 : null);
+    this.targetSoc = targetSoc ?? (this.kind() === 'buy' ? 100 : null);
     this.stopSoc = stopSoc ?? null;
     this.dialog().nativeElement.showModal();
   }
@@ -164,7 +164,7 @@ export class ArmDialog {
 
   /** Fills in the cheapest window still ahead that charges the battery to the target. */
   protected async suggest(): Promise<void> {
-    const target = this.targetSoc ?? 90;
+    const target = this.targetSoc ?? 100;
     this.busy.set('suggest');
     try {
       const s = await this.api.suggestCharging(target, this.power);
