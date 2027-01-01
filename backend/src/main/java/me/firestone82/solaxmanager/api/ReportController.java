@@ -48,10 +48,10 @@ public class ReportController {
     /**
      * @param nextRun    when the next report is due on schedule, null when it is off
      * @param mail       whether reports are mailed (enabled, a server and a recipient)
-     * @param recipients how many get the report
+     * @param recipients who gets the report; empty when the dashboard only shows, it has no login
      * @param running    the report being made now
      */
-    public record ReportsDto(boolean scheduled, Instant nextRun, boolean mail, int recipients, String directory,
+    public record ReportsDto(boolean scheduled, Instant nextRun, boolean mail, List<ReportProperties.Recipient> recipients, String directory,
                              ReportRun running, List<MonthDto> months, List<ReportRun> runs) {
     }
 
@@ -68,6 +68,10 @@ public class ReportController {
     public record RunRequest(Boolean email) {
     }
 
+    /** @param recipients addresses; the template only matters for one that is not configured */
+    public record SendRequest(List<ReportProperties.Recipient> recipients) {
+    }
+
     @GetMapping
     public ReportsDto list() {
         List<MonthDto> months = reports.months().reversed().stream()
@@ -77,11 +81,15 @@ public class ReportController {
                 properties.enabled(),
                 scheduler.next().map(java.time.ZonedDateTime::toInstant).orElse(null),
                 reports.mailEnabled(),
-                properties.mail().validRecipients().size(),
+                dashboard.allowControl() ? properties.mail().validRecipients() : List.of(),
                 reports.directory().toString(),
-                reports.running().orElse(null),
+                reports.running().map(this::visible).orElse(null),
                 months,
-                reports.latestRuns(12));
+                reports.latestRuns(12).stream().map(this::visible).toList());
+    }
+
+    private ReportRun visible(ReportRun run) {
+        return dashboard.allowControl() ? run : run.withoutAddresses();
     }
 
     @GetMapping("/{month}")
@@ -106,14 +114,29 @@ public class ReportController {
     /** Makes the month's report again in the background; the run says how it ended. */
     @PostMapping("/{month}/run")
     public ResponseEntity<ReportRun> run(@PathVariable YearMonth month, @RequestBody(required = false) RunRequest request) {
-        if (!dashboard.allowControl()) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Ovládání z nástěnky je vypnuté (dashboard.allow-control)");
-        }
+        requireControl();
         boolean email = request != null && Boolean.TRUE.equals(request.email());
         try {
             return ResponseEntity.accepted().body(reports.start(month, email, ReportRun.Trigger.MANUAL));
         } catch (IllegalStateException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, e.getMessage());
+        }
+    }
+
+    /** Mails a report made before to the given addresses, without making it again. */
+    @PostMapping("/{month}/send")
+    public ResponseEntity<ReportRun> send(@PathVariable YearMonth month, @RequestBody SendRequest request) {
+        requireControl();
+        try {
+            return ResponseEntity.accepted().body(reports.send(month, request.recipients()));
+        } catch (IllegalStateException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, e.getMessage());
+        }
+    }
+
+    private void requireControl() {
+        if (!dashboard.allowControl()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Ovládání z nástěnky je vypnuté (dashboard.allow-control)");
         }
     }
 }

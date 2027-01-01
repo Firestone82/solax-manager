@@ -32,6 +32,13 @@ spring:
     time-zone: ${app.zone}
   flyway:
     enabled: true
+  mail:
+    # Without these a broken connection to the mail server hangs until the system gives up, a
+    # quarter of an hour. Milliseconds; "smtps" is for spring.mail.protocol: smtps.
+    properties:
+      mail:
+        smtp: { connectiontimeout: 15000, timeout: 60000, writetimeout: 60000 }
+        smtps: { connectiontimeout: 15000, timeout: 60000, writetimeout: 60000 }
 
 management:
   endpoints:
@@ -302,6 +309,10 @@ report:
     recipients: []
     # Told when the report cannot be made; empty means the first recipient.
     error-recipients: []
+    # An address the report did not reach because of the connection or a temporary refusal is
+    # tried again after the others.
+    attempts: 3
+    retry-delay: 30s
 
 # SMTP server for the report, e.g.
 #   spring.mail: { host: smtp.example.com, port: 465, username: ..., password: ...,

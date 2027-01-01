@@ -3,6 +3,9 @@ package me.firestone82.solaxmanager.report.mail;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import me.firestone82.solaxmanager.report.ReportProperties;
+import org.eclipse.angus.mail.smtp.SMTPAddressFailedException;
+import org.eclipse.angus.mail.smtp.SMTPSendFailedException;
+import org.eclipse.angus.mail.smtp.SMTPSenderFailedException;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Element;
 import org.jsoup.nodes.Entities;
@@ -10,7 +13,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.mail.MailException;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
@@ -25,10 +28,11 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -46,6 +50,8 @@ public class ReportMailer {
     private static final Logger log = LoggerFactory.getLogger(ReportMailer.class);
 
     private static final String TEMPLATES = "report/";
+    public static final String ENGLISH = "energy-report.html";
+    public static final String CZECH = "energy-report-cs.html";
     private static final Pattern SECTION = Pattern.compile("<!--\\{\\{([#^])(\\w+)}}-->(.*?)<!--\\{\\{/\\2}}-->", Pattern.DOTALL);
 
     private final ObjectProvider<JavaMailSender> mailSender;
@@ -61,36 +67,86 @@ public class ReportMailer {
         return properties.enabled() && mailSender.getIfAvailable() != null && !properties.validRecipients().isEmpty();
     }
 
-    /**
-     * Mails the report to every recipient in their template.
-     *
-     * @return how many emails went out; throws only when none did
-     */
-    public int sendReport(Map<String, Object> variables, List<Path> attachments) {
-        Map<String, List<String>> byTemplate = new LinkedHashMap<>();
-        for (ReportProperties.Recipient r : properties.validRecipients()) {
-            String template = r.template() == null || r.template().isBlank() ? "energy-report.html" : r.template();
-            byTemplate.computeIfAbsent(template, t -> new ArrayList<>()).add(r.address().trim());
-        }
+    /** Whether the template is one a report can be mailed in. */
+    public static boolean isReportTemplate(String template) {
+        return ENGLISH.equals(template) || CZECH.equals(template);
+    }
 
-        int sent = 0;
-        Exception failure = null;
-        for (Map.Entry<String, List<String>> entry : byTemplate.entrySet()) {
-            Rendered email = render(entry.getKey(), variables, "FVE - Monthly report");
-            for (String address : entry.getValue()) {
+    /**
+     * Who has the report and who does not.
+     *
+     * @param error why the last one failed, null when none did
+     */
+    public record Delivery(List<ReportProperties.Recipient> delivered, List<ReportProperties.Recipient> undelivered, String error) {
+    }
+
+    /**
+     * Mails the report to each recipient in their template. The ones it did not reach for a
+     * reason that may pass are tried again, after the others. Never throws for a failed email.
+     *
+     * @param progress told before the first email and after each one delivered
+     */
+    public Delivery sendReport(List<ReportProperties.Recipient> recipients, Map<String, Object> variables, List<Path> attachments,
+                               Consumer<Delivery> progress) {
+        List<ReportProperties.Recipient> delivered = new ArrayList<>();
+        List<ReportProperties.Recipient> undelivered = new ArrayList<>(recipients);
+        List<ReportProperties.Recipient> queue = List.copyOf(recipients);
+        Map<String, Rendered> rendered = new HashMap<>();
+        String error = null;
+        progress.accept(new Delivery(List.copyOf(delivered), List.copyOf(undelivered), null));
+
+        for (int attempt = 1; !queue.isEmpty(); attempt++) {
+            List<ReportProperties.Recipient> again = new ArrayList<>();
+            for (ReportProperties.Recipient recipient : queue) {
+                String address = recipient.address().trim();
+                String template = recipient.template() == null || recipient.template().isBlank() ? ENGLISH : recipient.template();
                 try {
-                    send(address, email, attachments);
-                    sent++;
-                } catch (MessagingException | MailException e) {
-                    log.error("Report | email to {} failed: {}", address, e.getMessage());
-                    failure = e;
+                    send(address, rendered.computeIfAbsent(template, t -> render(t, variables, "FVE - Monthly report")), attachments);
+                } catch (Exception e) {
+                    boolean retry = attempt < properties.attempts() && mayPass(e);
+                    log.error("Report | email to {} failed (attempt {} of {}{}): {}", address, attempt, properties.attempts(),
+                            retry ? ", will be tried again" : "", e.getMessage());
+                    error = e.getMessage();
+                    if (retry) again.add(recipient);
+                    continue;
                 }
+                delivered.add(recipient);
+                undelivered.remove(recipient);
+                progress.accept(new Delivery(List.copyOf(delivered), List.copyOf(undelivered), null));
+            }
+            queue = again;
+            if (!queue.isEmpty() && !pause()) break;
+        }
+        return new Delivery(List.copyOf(delivered), List.copyOf(undelivered), undelivered.isEmpty() ? null : error);
+    }
+
+    private boolean pause() {
+        try {
+            Thread.sleep(properties.retryDelay());
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    /** A broken connection or a temporary (4xx) refusal; a wrong password or address stays wrong. */
+    private static boolean mayPass(Throwable failure) {
+        if (failure instanceof MailSendException e) {
+            for (Exception message : e.getMessageExceptions()) {
+                if (mayPass(message)) return true;
             }
         }
-        if (sent == 0 && failure != null) {
-            throw new IllegalStateException("E-mail se nepodařilo odeslat: " + failure.getMessage(), failure);
+        for (Throwable e = failure; e != null; e = e.getCause()) {
+            int code = switch (e) {
+                case SMTPSendFailedException smtp -> smtp.getReturnCode();
+                case SMTPAddressFailedException smtp -> smtp.getReturnCode();
+                case SMTPSenderFailedException smtp -> smtp.getReturnCode();
+                default -> 0;
+            };
+            if (e instanceof IOException || code >= 400 && code < 500) return true;
         }
-        return sent;
+        return false;
     }
 
     /**

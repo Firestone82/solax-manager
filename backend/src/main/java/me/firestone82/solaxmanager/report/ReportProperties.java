@@ -3,6 +3,7 @@ package me.firestone82.solaxmanager.report;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
+import java.time.Duration;
 import java.time.YearMonth;
 import java.util.Comparator;
 import java.util.List;
@@ -131,8 +132,11 @@ public record ReportProperties(
      * @param recipients      who gets it, each in the template of their language
      * @param errorRecipients who is told when the report cannot be made; empty means the first
      *                        recipient
+     * @param attempts        how many times an address is tried in all
+     * @param retryDelay      the pause before the addresses that failed are tried again
      */
-    public record Mail(boolean enabled, String sender, String senderName, List<Recipient> recipients, List<String> errorRecipients) {
+    public record Mail(boolean enabled, String sender, String senderName, List<Recipient> recipients, List<String> errorRecipients,
+                       @DefaultValue("3") int attempts, @DefaultValue("30s") Duration retryDelay) {
 
         public List<Recipient> validRecipients() {
             return recipients == null ? List.of() : recipients.stream()

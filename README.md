@@ -40,6 +40,9 @@ Distribuce portal (meter readings), the SolaX Cloud portal (inverter history, bo
 Selenium + Chrome) and the OTE spot prices. The CSVs, JSON summaries and an Excel workbook go to
 `report.directory` (the SolaxStatistics layout, so its `data` folder can be copied in) and the
 workbook is mailed to `report.mail.recipients`. A failed step mails an error with a screenshot.
+An address the mail server could not be reached for is tried `report.mail.attempts` times, with
+`report.mail.retry-delay` between them. The Reports page shows who did not get a run's report and
+sends it to them again, and mails any finished month to one recipient or to another address.
 Enable `report.enabled` in one installation only.
 
 The historical second-supply tariff is configured in `report.tariff.second`. Each entry in
@@ -50,7 +53,7 @@ without netting or adding a surcharge. The Yearly sheet sums the settled monthly
 ## Dashboard
 
 Overview (live power flow, prices, weather, plan, manual selling/charging and modes),
-Statistics, Reports (by year, month and day, searchable, Excel download, rerun) and
+Statistics, Reports (by year, month and day, searchable, Excel download, rerun, mailing) and
 Automation. Light and dark theme, installable on a phone (needs HTTPS). There is no login -
 set `dashboard.allow-control: false` if it is reachable from outside the home network.
 

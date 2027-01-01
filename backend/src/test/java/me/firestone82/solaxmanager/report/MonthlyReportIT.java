@@ -1,6 +1,7 @@
 package me.firestone82.solaxmanager.report;
 
 import jakarta.mail.Address;
+import jakarta.mail.MessagingException;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import me.firestone82.solaxmanager.IntegrationTestBase;
@@ -15,12 +16,20 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.mail.autoconfigure.MailProperties;
+import org.springframework.core.env.Environment;
 import org.springframework.http.MediaType;
+import org.springframework.mail.MailAuthenticationException;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
+import java.net.SocketException;
 import java.nio.file.Files;
 import java.time.Duration;
 import java.time.Instant;
@@ -35,11 +44,12 @@ import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -51,6 +61,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "report.mail.recipients[0].template=energy-report.html",
         "report.mail.recipients[1].address=rodina@example.com",
         "report.mail.recipients[1].template=energy-report-cs.html",
+        "report.mail.retry-delay=0s",
         "report.solax-portal.username=user",
         "report.cez.username=user"
 })
@@ -72,6 +83,9 @@ class MonthlyReportIT extends IntegrationTestBase {
 
     @Autowired
     ReportRunRepository runs;
+
+    @Autowired
+    Environment environment;
 
     @MockitoBean
     JavaMailSender mail;
@@ -108,6 +122,15 @@ class MonthlyReportIT extends IntegrationTestBase {
     }
 
     @Test
+    void aMailServerThatStopsAnsweringIsGivenUpOn() {
+        var mailServer = Binder.get(environment).bind("spring.mail", MailProperties.class).get();
+        assertThat(mailServer.getProperties())
+                .containsEntry("mail.smtp.connectiontimeout", "15000")
+                .containsEntry("mail.smtp.writetimeout", "60000")
+                .containsEntry("mail.smtps.timeout", "60000");
+    }
+
+    @Test
     void publishesTheDecemberTotalsAndWorkbookWithoutAMonthlySurcharge() throws Exception {
         var december = YearMonth.of(2026, 12);
         var night = december.atDay(1).atTime(2, 0);
@@ -141,7 +164,7 @@ class MonthlyReportIT extends IntegrationTestBase {
         when(solax.scrape(MONTH)).thenReturn(inverter());
         when(ote.scrape(MONTH)).thenReturn(prices());
 
-        mvc.perform(post("/api/reports/" + MONTH + "/run").contentType(MediaType.APPLICATION_JSON).content("{\"email\":true}"))
+        post("/api/reports/" + MONTH + "/run", "{\"email\":true}")
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status").value("RUNNING"));
         awaitRunEnds();
@@ -179,7 +202,7 @@ class MonthlyReportIT extends IntegrationTestBase {
     void aFailureIsRecordedAndMailedToTheFirstRecipientOnly() throws Exception {
         when(cez.scrape(MONTH)).thenThrow(new ReportException(ReportException.Step.METER, "CEZ selhal na stránce /cas/login: přihlášení ČEZ selhalo"));
 
-        mvc.perform(post("/api/reports/" + MONTH + "/run").contentType(MediaType.APPLICATION_JSON).content("{\"email\":true}"))
+        post("/api/reports/" + MONTH + "/run", "{\"email\":true}")
                 .andExpect(status().isAccepted());
         awaitRunEnds();
 
@@ -196,9 +219,105 @@ class MonthlyReportIT extends IntegrationTestBase {
     }
 
     @Test
+    void theAddressThatFailedIsKeptAndCanBeSentTheReportAgain() throws Exception {
+        exported();
+        unreachable("pavel@example.com", new MailSendException("timed out", new MessagingException("sending", new SocketException("Connection timed out"))));
+
+        post("/api/reports/" + MONTH + "/run", "{\"email\":true}").andExpect(status().isAccepted());
+        awaitRunEnds();
+
+        mvc.perform(get("/api/reports"))
+                .andExpect(jsonPath("$.recipients.length()").value(2))
+                .andExpect(jsonPath("$.runs[0].status").value("OK"))
+                .andExpect(jsonPath("$.runs[0].emailsSent").value(1))
+                .andExpect(jsonPath("$.runs[0].delivered[0].address").value("rodina@example.com"))
+                .andExpect(jsonPath("$.runs[0].undelivered[0].address").value("pavel@example.com"));
+        // three attempts at the one that failed, one at the other
+        verify(mail, times(4)).send(any(MimeMessage.class));
+
+        reachable();
+        post("/api/reports/" + MONTH + "/send", "{\"recipients\":[{\"address\":\"Pavel@example.com\"}]}").andExpect(status().isAccepted());
+        awaitRunEnds();
+
+        var run = runs.latest(1).getFirst();
+        assertThat(run.trigger()).isEqualTo(ReportRun.Trigger.SEND);
+        assertThat(run.undelivered()).isEmpty();
+        ArgumentCaptor<MimeMessage> sent = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(mail).send(sent.capture());
+        assertThat(sent.getValue().getAllRecipients()).extracting(Address::toString).containsExactly("pavel@example.com");
+        assertThat(sent.getValue().getSubject()).isEqualTo("FVE - Monthly report of 2026-10");
+    }
+
+    @Test
+    void aReportIsSentToAnotherAddressWithoutMakingItAgain() throws Exception {
+        exported();
+        reports.make(runs.start(MONTH, ReportRun.Trigger.MANUAL, false, Instant.now()), MONTH, false, ReportRun.Trigger.MANUAL);
+        clearInvocations(cez, solax, ote);
+
+        post("/api/reports/" + MONTH + "/send", "{\"recipients\":[{\"address\":\"new@example.com\"}]}").andExpect(status().isAccepted());
+        awaitRunEnds();
+
+        ArgumentCaptor<MimeMessage> sent = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(mail).send(sent.capture());
+        assertThat(sent.getValue().getAllRecipients()).extracting(Address::toString).containsExactly("new@example.com");
+        assertThat(sent.getValue().getSubject()).isEqualTo("FVE - Měsíční přehled za 2026-10");
+        verify(cez, never()).scrape(any());
+    }
+
+    @Test
+    void aSendThatReachesNobodyFailsWithoutAnErrorEmailOrPointlessRetries() throws Exception {
+        exported();
+        reports.make(runs.start(MONTH, ReportRun.Trigger.MANUAL, false, Instant.now()), MONTH, false, ReportRun.Trigger.MANUAL);
+        unreachable("new@example.com", new MailAuthenticationException("wrong password"));
+
+        post("/api/reports/" + MONTH + "/send", "{\"recipients\":[{\"address\":\"new@example.com\"}]}").andExpect(status().isAccepted());
+        awaitRunEnds();
+
+        var run = runs.latest(1).getFirst();
+        assertThat(run.status()).isEqualTo(ReportRun.Status.FAILED);
+        assertThat(run.step()).isEqualTo(ReportException.Step.MAIL);
+        assertThat(run.undelivered()).extracting(ReportProperties.Recipient::address).containsExactly("new@example.com");
+        verify(mail, times(1)).send(any(MimeMessage.class));
+    }
+
+    @Test
+    void onlyAWholeReportIsSentAndOnlyToRealAddresses() throws Exception {
+        String one = "{\"recipients\":[{\"address\":\"%s\"}]}";
+        post("/api/reports/" + MONTH + "/send", one.formatted("new@example.com")).andExpect(status().isConflict());
+        post("/api/reports/" + MONTH + "/send", one.formatted("a@example.com, b@example.com")).andExpect(status().isBadRequest());
+        post("/api/reports/" + MONTH + "/send", "{\"recipients\":[]}").andExpect(status().isBadRequest());
+        post("/api/reports/" + MONTH + "/send", "{\"recipients\":[{\"address\":\"new@example.com\",\"template\":\"../application.yml\"}]}")
+                .andExpect(status().isBadRequest());
+        verify(mail, never()).send(any(MimeMessage.class));
+    }
+
+    private ResultActions post(String url, String body) throws Exception {
+        return mvc.perform(MockMvcRequestBuilders.post(url).contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private void exported() {
+        when(cez.scrape(MONTH)).thenReturn(meter());
+        when(solax.scrape(MONTH)).thenReturn(inverter());
+        when(ote.scrape(MONTH)).thenReturn(prices());
+    }
+
+    private void unreachable(String address, RuntimeException failure) {
+        doAnswer(invocation -> {
+            MimeMessage message = invocation.getArgument(0);
+            if (message.getAllRecipients()[0].toString().equals(address)) throw failure;
+            return null;
+        }).when(mail).send(any(MimeMessage.class));
+    }
+
+    private void reachable() {
+        doAnswer(invocation -> null).when(mail).send(any(MimeMessage.class));
+        clearInvocations(mail);
+    }
+
+    @Test
     void onlyAFinishedMonthCanBeMade() throws Exception {
         clearInvocations(mail);
-        mvc.perform(post("/api/reports/" + YearMonth.now() + "/run").contentType(MediaType.APPLICATION_JSON).content("{}"))
+        post("/api/reports/" + YearMonth.now() + "/run", "{}")
                 .andExpect(status().isBadRequest());
         mvc.perform(get("/api/reports/2020-01")).andExpect(status().isNotFound());
     }
